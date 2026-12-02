@@ -1,16 +1,24 @@
 import {bindPourInput} from './pressure-input.js';
 import {CoffeeFluid,MILK_FLOW_SCALE} from './fluid.js';
+import {LEVELS,LevelProgress,referenceMask,referenceMarkup} from './levels.js';
+import {foamMask,matchPattern} from './matching.js';
 const $=id=>document.getElementById(id),canvas=$('fluid');
+function savedProgress(){try{return JSON.parse(localStorage.getItem('latte-level-progress')||'{}')||{};}catch(error){console.warn('无法读取关卡进度',error);return {};}}
+const progress=new LevelProgress(savedProgress());
+let lastResult=null;
+function saveProgress(){try{localStorage.setItem('latte-level-progress',JSON.stringify(progress.snapshot()));}catch(error){console.warn('关卡进度仅保留在当前页面',error);}}
+function levelChanged(){window.dispatchEvent(new Event('latte-level-change'));}
+
 let fluid;
 try {fluid=new CoffeeFluid(canvas);} catch(error){$('error').hidden=false;$('error').textContent=error.message;throw error;}
-let tool='milk',mode='free',used=0,elapsed=0,started=false,finished=false,paused=false,demoTime=null,activePointer=null,lastTime=0,toastTimer;
+let tool='milk',mode='levels',used=0,elapsed=0,started=false,finished=false,paused=false,demoTime=null,activePointer=null,lastTime=0,toastTimer;
 let latchedPour=false,pressFlow=0,buttonFlow=0;
 const pointer={active:false,point:[.5,.5],previous:[.5,.5],delta:[0,0]};
 const tips={cocoa:'按住杯面画线或点一下，添上咖啡色的小装饰。',milk:'在同一个位置稍作停留，奶泡会向外撑开。移动越慢，花瓣越饱满。',fine:'抬高后划过奶泡，牵动已有的纹路。',needle:'针尖只带动已有的奶泡，不加牛奶。穿过白色边缘，试着勾出一片花瓣。'};
 function toast(text){$('toast').textContent=text;$('toast').classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('visible'),2400);}
 function setTool(value){tool=value;canvas.setAttribute('aria-label',tool==='cocoa'?'咖啡液面，点按画咖啡色圆点，按住拖动画线；空格绘制':'咖啡液面，按住并拖动倒奶；键盘方向键移动，空格倒奶');document.querySelectorAll('[data-tool]').forEach(b=>{const active=b.dataset.tool===tool;b.classList.toggle('active',active);b.setAttribute('aria-pressed',active);});$('tool-tip').textContent=tips[tool];$('cursor').classList.toggle('needle',tool==='needle');}
 function stop(){latchedPour=false;pressFlow=0;buttonFlow=0;pointer.active=false;activePointer=null;$('cursor').classList.remove('pouring');}
-function reset(){stop();fluid.reset();used=0;elapsed=0;started=false;finished=false;demoTime=null;paused=false;$('result').close();$('milk-used').textContent='0';$('milk-fill').style.transform='scaleX(0)';$('status').textContent='咖啡已就绪';$('timer').textContent=mode==='challenge'?'45.0 秒 · 第一滴开始计时':'慢慢来，不计时';$('demo').textContent='看一次手法 ▷';$('finish').disabled=false;$('live-dot').classList.remove('pouring');updateLevel();}
+function reset(){stop();setTool('milk');lastResult=null;fluid.reset();used=0;elapsed=0;started=false;finished=false;demoTime=null;paused=false;$('result').close();$('milk-used').textContent='0';$('milk-fill').style.transform='scaleX(0)';$('status').textContent='咖啡已就绪';$('timer').textContent=mode==='challenge'?'45.0 秒 · 第一滴开始计时':'慢慢来，不计时';$('demo').textContent='看一次手法 ▷';$('finish').disabled=false;$('live-dot').classList.remove('pouring');updateLevel();levelChanged();}
 function place(event){const rect=canvas.getBoundingClientRect();pointer.point=[(event.clientX-rect.left)/rect.width,1-(event.clientY-rect.top)/rect.height];showCursor();}
 function updateLevel(){
   fluid.fill=used/180;
@@ -31,7 +39,7 @@ window.addEventListener('blur',()=>{stop();if(started&&!finished){paused=true;$(
 canvas.addEventListener('focus',()=>{if(paused&&!$('result').open&&!$('help-dialog').open)paused=false;});
 canvas.addEventListener('pointerdown',()=>{if(paused&&!$('help-dialog').open&&!$('result').open){paused=false;toast('已继续');}});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){stop();lastTime=0;}});
-window.addEventListener('keydown',e=>{if(e.target.matches('input,button')||$('help-dialog').open||$('result').open)return;if(['1','2','3'].includes(e.key))setTool({1:'milk',2:'fine',3:'needle'}[e.key]);if(document.activeElement!==canvas||finished)return;if(e.key===' '){e.preventDefault();if(!pointer.active){pointer.previous=[...pointer.point];pointer.active=true;pressFlow=1;}}if(e.key.startsWith('Arrow')){e.preventDefault();pointer.point[0]+=e.key==='ArrowLeft'?-.012:e.key==='ArrowRight'?.012:0;pointer.point[1]+=e.key==='ArrowDown'?-.012:e.key==='ArrowUp'?.012:0;pointer.point=pointer.point.map(v=>Math.max(.04,Math.min(.96,v)));showCursor();}});
+window.addEventListener('keydown',e=>{if(e.target.matches('input,button')||document.querySelector('dialog[open]'))return;if(['1','2','3'].includes(e.key))setTool({1:'milk',2:'fine',3:'needle'}[e.key]);if(document.activeElement!==canvas||finished)return;if(e.key===' '){e.preventDefault();if(!pointer.active){pointer.previous=[...pointer.point];pointer.active=true;pressFlow=1;}}if(e.key.startsWith('Arrow')){e.preventDefault();pointer.point[0]+=e.key==='ArrowLeft'?-.012:e.key==='ArrowRight'?.012:0;pointer.point[1]+=e.key==='ArrowDown'?-.012:e.key==='ArrowUp'?.012:0;pointer.point=pointer.point.map(v=>Math.max(.04,Math.min(.96,v)));showCursor();}});
 window.addEventListener('keyup',e=>{if(e.key===' ')stop();});
 document.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>setTool(b.dataset.tool));
 $('flow').oninput=()=>{$('flow-value').textContent=+$('flow').value<40?'轻柔':+$('flow').value>75?'饱满':'适中';};
@@ -42,7 +50,28 @@ $('help').onclick=()=>{stop();paused=true;$('help-dialog').showModal();};
 $('help-dialog').addEventListener('close',()=>{paused=false;lastTime=0;});
 document.querySelectorAll('dialog .close').forEach(b=>b.onclick=()=>b.closest('dialog').close());
 document.querySelector('.close-help').onclick=()=>$('help-dialog').close();
-function complete(){if(finished)return;if(!started){toast('先画一点，再完成这杯吧');return;}stop();demoTime=null;finished=true;fluid.render();const stats=fluid.metrics();$('symmetry').textContent=Math.round(stats.symmetry*100);$('coverage').textContent=Math.round(stats.coverage*100)+'%';$('total').textContent=stats.score;$('result-title').textContent=mode==='challenge'?'45 秒，一杯小小的创作。':'这杯，属于你。';$('result-description').textContent=`用了 ${Math.round(used)} ml 牛奶，留下独一份的纹路。`;$('result').showModal();$('status').textContent='作品已完成';$('finish').disabled=true;$('demo').textContent='看一次手法 ▷';}
+async function complete(){
+  if(finished)return;
+  stop();demoTime=null;paused=true;$('finish').disabled=true;
+  const level=LEVELS[progress.current];
+  let target;
+  try{target=await referenceMask(level);}catch(error){paused=false;$('finish').disabled=false;toast('参考图未能加载，请稍后再试');console.error(error);return;}
+  finished=true;fluid.render();
+  const score=matchPattern(foamMask(fluid.readMilk(),fluid.d),target);
+  const passed=progress.record(score),allDone=passed&&progress.current===LEVELS.length-1;
+  lastResult={score,passed,levelIndex:progress.current};saveProgress();
+  $('match-score').textContent=score.toFixed(1)+'%';
+  $('result').dataset.passed=passed;
+  $('result-title').textContent=allDone?'三关全部完成':passed?level.name+' · 已通关':'再练一杯';
+  $('result-description').textContent=passed?(allDone?'爱心、麦穗和白天鹅，都留下了你的作品。':'已达到 70%，下一关已解锁。'):'匹配度达到 70% 即可通关，试着对照参考图调整轮廓。';
+  $('result-reference').innerHTML=referenceMarkup(level);
+  $('result-artwork').src=canvas.toDataURL('image/png');
+  $('result-next').hidden=!passed;$('result-next').textContent=progress.current===LEVELS.length-1?'再挑战爱心':'下一关 · '+LEVELS[progress.current+1].name;
+  $('result').showModal();$('status').textContent=passed?'已通关':'本次未通关';$('finish').disabled=true;$('demo').textContent='看一次手法 ▷';levelChanged();
+}
+function selectLevel(index){if(!progress.select(index))return false;saveProgress();reset();return true;}
+function nextLevel(){if(!lastResult?.passed||lastResult.levelIndex!==progress.current)return false;return selectLevel(progress.current===LEVELS.length-1?0:progress.current+1);}
+$('result-next').onclick=nextLevel;
 $('finish').onclick=complete;
 function save(){fluid.render();const out=document.createElement('canvas');out.width=1200;out.height=1400;const c=out.getContext('2d');c.fillStyle='#f4f0e8';c.fillRect(0,0,1200,1400);c.fillStyle='#364c3b';c.textAlign='center';c.font='30px "PingFang SC",sans-serif';c.fillText('一 杯 之 间',600,120);c.font='12px sans-serif';c.fillText('THE LITTLE LATTE LAB',600,150);c.shadowColor='#39352235';c.shadowBlur=45;c.shadowOffsetY=20;c.fillStyle='#fdfbf3';c.beginPath();c.arc(600,710,465,0,Math.PI*2);c.fill();c.shadowColor='transparent';c.save();c.beginPath();c.arc(600,710,420,0,Math.PI*2);c.clip();c.drawImage(canvas,180,290,840,840);c.restore();c.fillStyle='#7c856d';c.font='18px "PingFang SC",sans-serif';c.fillText('一点点耐心，一杯自己的作品。',600,1240);c.font='12px sans-serif';c.fillText('MADE BY YOU · '+new Date().toLocaleDateString('zh-CN'),600,1280);out.toBlob(blob=>{const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='一杯之间-我的拉花.png';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);toast('这一杯已保存为图片');},'image/png');}
 $('save').onclick=save;$('result-save').onclick=save;
@@ -61,4 +90,4 @@ function frame(time){requestAnimationFrame(frame);if(document.hidden){lastTime=0
 function setToolIfNeeded(value){if(tool!==value)setTool(value);}
 reset();requestAnimationFrame(frame);
 // Read-only runtime observations used for checking the numerical simulation.
-window.latte={selectTool:value=>{stop();setTool(value);},hold:(active,pressure=1)=>{if(finished)return;if(active&&used>=180)return;paused=false;latchedPour=active;buttonFlow=active?pressure:0;pointer.active=false;pointer.previous=[...pointer.point];},pressure:(value)=>{buttonFlow=value;},metrics:()=>fluid.metrics(),get state(){return {tool,mode,used,elapsed,finished,paused,latchedPour,fill:used/180,flow:latchedPour?buttonFlow:pointer.active?pressFlow:0,demo:demoTime!==null};}};
+window.latte={selectLevel,nextLevel,pause:()=>{stop();paused=true;},resume:()=>{paused=false;lastTime=0;},selectTool:value=>{stop();setTool(value);},hold:(active,pressure=1)=>{if(finished)return;if(active&&used>=180)return;paused=false;latchedPour=active;buttonFlow=active?pressure:0;pointer.active=false;pointer.previous=[...pointer.point];},pressure:(value)=>{buttonFlow=value;},metrics:()=>fluid.metrics(),get state(){return {levelIndex:progress.current,unlocked:progress.unlocked,bestScores:[...progress.best],result:lastResult,tool,mode,used,elapsed,finished,paused,latchedPour,fill:used/180,flow:latchedPour?buttonFlow:pointer.active?pressFlow:0,demo:demoTime!==null};}};
