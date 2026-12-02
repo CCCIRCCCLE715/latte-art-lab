@@ -77,20 +77,16 @@ export class CoffeeFluid {
       // Preserve deliberate High incisions when blending faint foam creases.
       c.a=max(c.a,exp(-dot(q,q)/(radius*radius*16.)));
       frag=c;`,
-      tint:`vec4 c=texture(field,uv);vec2 ab=point-previousPoint;
-      float t=clamp(dot(uv-previousPoint,ab)/max(dot(ab,ab),.0000001),0.,1.);
-      vec2 q=uv-mix(previousPoint,point,t);float w=exp(-dot(q,q)/(radius*radius));
-      c.g+=(1.-c.g)*(1.-exp(-amount*w));frag=inside(uv)?c:vec4(0.);`,
       softenTint:`vec2 e=1./vec2(textureSize(field,0));vec4 c=texture(field,uv);
+      // Only thin surface milk gradually dissolves into the coffee tint.
+      // No pointer-shaped halo and no instantaneous neighborhood maximum.
+      float thin=1.-smoothstep(.30,.85,c.r);
+      float dissolved=c.r*(1.-exp(-dt*.35*thin));
+      c.r-=dissolved;
       float avg=(sampleLinear(field,uv+vec2(e.x,0)).g+sampleLinear(field,uv-vec2(e.x,0)).g+sampleLinear(field,uv+vec2(0,e.y)).g+sampleLinear(field,uv-vec2(0,e.y)).g)*.25;
-      c.g=mix(c.g,avg,min(dt*10.,.25));
-      // A thin mixed-milk veil follows stretched foam tips independently of
-      // the opaque surface. Preserve the foam field, soften only the tint.
-      vec2 h=vec2(.009,0.);
-      float veil=(sampleLinear(field,uv+h).r+sampleLinear(field,uv-h).r
-        +sampleLinear(field,uv+h.yx).r+sampleLinear(field,uv-h.yx).r
-        +sampleLinear(field,uv+h*.65+h.yx*.65).r+sampleLinear(field,uv-h*.65-h.yx*.65).r)*.166667;
-      c.g=max(c.g,veil*.36);frag=c;`,
+      c.g=mix(c.g,avg,min(dt*12.,.25));
+      c.g=min(1.,c.g+dissolved*.9);
+      frag=inside(uv)?c:vec4(0.);`,
       milk:`vec4 c=texture(field,uv);vec2 ab=point-previousPoint;
       float t=clamp(dot(uv-previousPoint,ab)/max(dot(ab,ab),.0000001),0.,1.);
       float r=length(uv-mix(previousPoint,point,t))/radius;
@@ -115,12 +111,31 @@ export class CoffeeFluid {
         *(1.-smoothstep(.05,.30,c.a));
       float foam=smoothstep(.16,mix(.92,.81,fusion),c.r);
       vec3 coffee=mix(vec3(.58,.31,.115),vec3(.76,.50,.27),(1.-exp(-max(c.g,0.)*(1.25+fill*1.2))));
-      coffee+=vec3(.10,.065,.025)*(c.b-.5);
-      vec3 milk=vec3(.96,.925,.84);
+      // Crema variation and dissolved milk share the foam transport path.
+      // Stretching the advected fields creates streaks without screen-space noise.
+      coffee+=vec3(.14,.09,.038)*(c.b-.5);
+      vec3 milk=vec3(.970,.944,.878);
       vec3 color=mix(coffee,milk,foam);
-      float contact=smoothstep(.473,.501,r);
-      color*=1.-.035*contact;
-      color+=vec3(.006,.004,.002)*exp(-pow((r-.482)/.009,2.));
+      // Raised meniscus: a soft reflected lip, then a narrow wall occlusion.
+      vec2 normal=q/max(r,.001);
+      float light=dot(normal,normalize(vec2(-.65,.76)));
+      float lip=exp(-pow((r-.481)/.007,2.));
+      float wallShadow=smoothstep(.487,.499,r);
+      float crema=exp(-pow((r-.483)/.009,2.));
+      float uneven=.72+.28*softNoise(normal*24.);
+      color=mix(color,vec3(.91,.80,.61),crema*.30*uneven*(1.-foam*.75));
+      // Sparse tiny bubble rims, fixed to the narrow surface band.
+      float angle=atan(q.y,q.x)/6.2831853+.5;
+      float cells=angle*360.,cell=floor(cells);
+      float seed=hash(vec2(cell,8.));
+      vec2 bubble=vec2((fract(cells)-.5)*.0085,r-(.480+seed*.009));
+      float radius=.00065+seed*.00115;
+      float aa=max(fwidth(r),.00025);
+      float rim=1.-smoothstep(aa,aa*2.2,abs(length(bubble)-radius));
+      color=mix(color,vec3(.98,.91,.77),rim*.36*step(.42,seed)*(1.-foam*.8));
+      color+=vec3(.055,.047,.034)*lip*(.42+.58*max(light,0.));
+      color*=1.-lip*.055*max(-light,0.);
+      color*=1.-wallShadow*(.13+.055*(1.-fill));
       frag=vec4(color,1.);`
 
     };
@@ -148,13 +163,16 @@ export class CoffeeFluid {
         this.run('copy',this.restBase,{field:this.dye.read});this.settleTime=2.4;
       }
       this.sourceStrength=0;this.jetStrength=0;this.wasPouring=false;
-      if(this.settleTime<=0)return;
+      if(this.settleTime<=0){this.run('softenTint',this.dye.write,{field:this.dye.read,dt});this.dye.swap();return;}
       this.settleTime=Math.max(0,this.settleTime-dt);
       // Integrate exponentially decaying forward momentum from the release
       // frame. Its bounded travel neither reverses nor repeatedly blurs foam.
       const elapsed=2.4-this.settleTime;
       const travel=(1.-Math.exp(-2.1*elapsed))/2.1*(this.reducedMotion.matches?.35:1.);
       this.run('transport',this.dye.write,{field:this.restBase,velocity:this.vel.read,point:this.sourcePoint,flowPoint:this.flowPoint,radius:.04,source:0,jet:0,advance:0,dt:travel});this.dye.swap();
+      // The release frame is resampled each time, so age by elapsed time
+      // here rather than accumulating the same interval repeatedly.
+      this.run('softenTint',this.dye.write,{field:this.dye.read,dt:elapsed});this.dye.swap();
       if(this.settleTime===0)this.run('clear',this.vel.read);
       return;
     }else this.settleTime=0;
@@ -202,9 +220,7 @@ export class CoffeeFluid {
       if(tool==='cocoa'){
         this.run('cocoa',this.dye.write,{field:this.dye.read,...path,radius:radius*(1.-h*.5),amount:dt*240*flow*Math.pow(1.-h,.9)});this.dye.swap();
       }
-      if(tool==='milk'||tool==='fine'){
-        this.run('tint',this.dye.write,{field:this.dye.read,...path,radius:tool==='fine'?.045:radius*2.5,amount:dt*.9*flow});this.dye.swap();
-      }
+
     }
     this.run('softenTint',this.dye.write,{field:this.dye.read,dt});this.dye.swap();
   }

@@ -22,3 +22,17 @@ test('texture extraction flips WebGL rows and excludes the cup border',()=>{
   assert.equal(result[48*64+30],0);
   assert.equal(result[0],0);
 });
+
+test('generated reference shapes reject round blobs, ellipses and other level patterns',async()=>{
+  const {readFile}=await import('node:fs/promises');
+  const fixtures=JSON.parse(await readFile(new URL('./reference-fixtures.json',import.meta.url),'utf8'));
+  const refs=Object.values(fixtures).map(bits=>Uint8Array.from(bits,Number));
+  for(let i=0;i<refs.length;i++){
+    assert.equal(matchPattern(refs[i],refs[i]),100);
+    for(let j=0;j<refs.length;j++)if(i!==j)assert.ok(matchPattern(refs[i],refs[j])<70);
+    for(const [rx,ry] of [[14,14],[18,18],[22,22],[26,26],[16,24]]){
+      const blob=mask((x,y)=>((x-32)/rx)**2+((y-32)/ry)**2<1);
+      assert.ok(matchPattern(blob,refs[i])<70,`blob must not pass level ${i}`);
+    }
+  }
+});

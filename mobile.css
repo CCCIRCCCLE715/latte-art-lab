@@ -66,3 +66,9 @@ dialog{max-height:calc(100svh - 32px);overflow-y:auto}
 #result-reference{max-width:150px;margin:auto}
 
 .reference-cup>.reference-art{display:block;width:100%;height:100%;max-width:none;object-fit:contain;margin:0}
+/* Generated vintage satin-metal worktop. */
+body{background:#c4b9ad url('/assets/vintage-metal-worktop-v1.png') center/cover fixed no-repeat}
+.phone-game{background:transparent;box-shadow:none}
+.phone-header{background:none;text-shadow:0 1px 2px #fff6}
+.phone-instruction{color:#4d3c29;text-shadow:0 1px 2px #fff8}
+.phone-game .cup canvas{box-shadow:0 2px 5px #30200d28;mask-image:radial-gradient(circle closest-side,#000 calc(100% - 2px),#000b calc(100% - .8px),transparent 100%)}
