@@ -72,3 +72,12 @@ body{background:#c4b9ad url('/assets/vintage-metal-worktop-v1.png') center/cover
 .phone-header{background:none;text-shadow:0 1px 2px #fff6}
 .phone-instruction{color:#4d3c29;text-shadow:0 1px 2px #fff8}
 .phone-game .cup canvas{box-shadow:0 2px 5px #30200d28;mask-image:radial-gradient(circle closest-side,#000 calc(100% - 2px),#000b calc(100% - .8px),transparent 100%)}
+
+/* The image and liquid share the cup center, not the square asset center. */
+#cup-slot{position:relative}
+.phone-game .cup-area{transform-origin:48.15% 49.95%;touch-action:none;cursor:grab}
+.phone-game .cup-area.rotating{cursor:grabbing}
+.phone-game .cup canvas{cursor:crosshair}
+.rotate-hint{position:absolute;inset:0;width:100%;height:100%;z-index:3;pointer-events:none;fill:none;stroke:#fff;stroke-width:.65;stroke-linecap:round;stroke-linejoin:round;opacity:.72}
+
+.rotate-hint .rotate-arrowhead{fill:#fff;stroke:none}

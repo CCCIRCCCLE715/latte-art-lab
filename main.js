@@ -1,3 +1,4 @@
+import {angleDelta,cupPoint,rotateMask} from './cup-rotation.js';
 import {bindPourInput} from './pressure-input.js';
 import {CoffeeFluid,MILK_FLOW_SCALE} from './fluid.js';
 import {LEVELS,LevelProgress,referenceMask,referenceMarkup} from './levels.js';
@@ -13,20 +14,41 @@ let fluid;
 try {fluid=new CoffeeFluid(canvas);} catch(error){$('error').hidden=false;$('error').textContent=error.message;throw error;}
 let tool='milk',mode='levels',used=0,elapsed=0,started=false,finished=false,paused=false,demoTime=null,activePointer=null,lastTime=0,toastTimer;
 let latchedPour=false,pressFlow=0,buttonFlow=0;
+let cupAngle=0,rotationPointer=null,lastRotationAngle=0;
+const cupArea=document.querySelector('.cup-area');
 const pointer={active:false,point:[.5,.5],previous:[.5,.5],delta:[0,0]};
 const tips={cocoa:'按住杯面画线或点一下，添上咖啡色的小装饰。',milk:'在同一个位置稍作停留，奶泡会向外撑开。移动越慢，花瓣越饱满。',fine:'抬高后划过奶泡，牵动已有的纹路。',needle:'针尖只带动已有的奶泡，不加牛奶。穿过白色边缘，试着勾出一片花瓣。'};
 function toast(text){$('toast').textContent=text;$('toast').classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('visible'),2400);}
 function setTool(value){tool=value;canvas.setAttribute('aria-label',tool==='cocoa'?'咖啡液面，点按画咖啡色圆点，按住拖动画线；空格绘制':'咖啡液面，按住并拖动倒奶；键盘方向键移动，空格倒奶');document.querySelectorAll('[data-tool]').forEach(b=>{const active=b.dataset.tool===tool;b.classList.toggle('active',active);b.setAttribute('aria-pressed',active);});$('tool-tip').textContent=tips[tool];$('cursor').classList.toggle('needle',tool==='needle');}
 function stop(){latchedPour=false;pressFlow=0;buttonFlow=0;pointer.active=false;activePointer=null;$('cursor').classList.remove('pouring');}
-function reset(){stop();setTool('milk');lastResult=null;fluid.reset();used=0;elapsed=0;started=false;finished=false;demoTime=null;paused=false;$('result').close();$('milk-used').textContent='0';$('milk-fill').style.transform='scaleX(0)';$('status').textContent='咖啡已就绪';$('timer').textContent=mode==='challenge'?'45.0 秒 · 第一滴开始计时':'慢慢来，不计时';$('demo').textContent='看一次手法 ▷';$('finish').disabled=false;$('live-dot').classList.remove('pouring');updateLevel();levelChanged();}
-function place(event){const rect=canvas.getBoundingClientRect();pointer.point=[(event.clientX-rect.left)/rect.width,1-(event.clientY-rect.top)/rect.height];showCursor();}
+function reset(){stop();cupAngle=0;cupArea.style.transform='rotate(0rad)';setTool('milk');lastResult=null;fluid.reset();used=0;elapsed=0;started=false;finished=false;demoTime=null;paused=false;$('result').close();$('milk-used').textContent='0';$('milk-fill').style.transform='scaleX(0)';$('status').textContent='咖啡已就绪';$('timer').textContent=mode==='challenge'?'45.0 秒 · 第一滴开始计时':'慢慢来，不计时';$('demo').textContent='看一次手法 ▷';$('finish').disabled=false;$('live-dot').classList.remove('pouring');updateLevel();levelChanged();}
+function cupGeometry(){const rect=canvas.parentElement.getBoundingClientRect();return {cx:(rect.left+rect.right)/2,cy:(rect.top+rect.bottom)/2,diameter:canvas.offsetWidth*(.74+.26*Math.pow(used/180,.75))};}
+function place(event){const {cx,cy,diameter}=cupGeometry();pointer.point=cupPoint(event.clientX,event.clientY,cx,cy,diameter,cupAngle);showCursor();}
+// Capture only the ceramic rim; pouring continues to use the liquid surface.
+cupArea.addEventListener('pointerdown',event=>{
+  if(rotationPointer!==null||activePointer!==null||event.button!==0)return;
+  const {cx,cy,diameter}=cupGeometry(),distance=Math.hypot(event.clientX-cx,event.clientY-cy);
+  if(distance<diameter/2+5||distance>cupArea.offsetWidth*.48)return;
+  event.preventDefault();event.stopImmediatePropagation();stop();demoTime=null;
+  rotationPointer=event.pointerId;lastRotationAngle=Math.atan2(event.clientY-cy,event.clientX-cx);
+  cupArea.setPointerCapture(event.pointerId);cupArea.classList.add('rotating');$('cursor').style.opacity='0';
+},true);
+cupArea.addEventListener('pointermove',event=>{
+  if(event.pointerId!==rotationPointer)return;
+  event.preventDefault();event.stopImmediatePropagation();const {cx,cy}=cupGeometry();
+  const angle=Math.atan2(event.clientY-cy,event.clientX-cx);cupAngle+=angleDelta(lastRotationAngle,angle);lastRotationAngle=angle;
+  cupArea.style.transform=`rotate(${cupAngle}rad)`;
+},true);
+function endRotation(event){if(event.pointerId!==rotationPointer)return;event.stopImmediatePropagation();rotationPointer=null;cupArea.classList.remove('rotating');if(cupArea.hasPointerCapture(event.pointerId))cupArea.releasePointerCapture(event.pointerId);}
+for(const type of ['pointerup','pointercancel','lostpointercapture'])cupArea.addEventListener(type,endRotation,true);
+
 function updateLevel(){
   fluid.fill=used/180;
   const scale=.74+.26*Math.pow(fluid.fill,.75);
   canvas.style.transform=`scale(${scale})`;
   canvas.parentElement.style.setProperty('--liquid-fill',fluid.fill);
 }
-function showCursor(){const cup=canvas.parentElement.getBoundingClientRect(),rect=canvas.getBoundingClientRect();$('cursor').style.left=(rect.left-cup.left+pointer.point[0]*rect.width)+'px';$('cursor').style.top=(rect.top-cup.top+(1-pointer.point[1])*rect.height)+'px';$('cursor').style.opacity='1';}
+function showCursor(){const cup=canvas.parentElement,scale=.74+.26*Math.pow(used/180,.75),w=cup.offsetWidth,h=cup.offsetHeight;$('cursor').style.left=(w/2+(pointer.point[0]-.5)*w*scale)+'px';$('cursor').style.top=(h/2+(.5-pointer.point[1])*h*scale)+'px';$('cursor').style.opacity='1';}
 function inCup(){return Math.hypot(pointer.point[0]-.5,pointer.point[1]-.5)<.475;}
 bindPourInput(canvas,{
   start(e,pressure){if(finished||paused)return false;demoTime=null;$('demo').textContent='看一次手法 ▷';place(e);if(!inCup())return false;activePointer=e.pointerId;pointer.active=true;pressFlow=pressure;pointer.previous=[...pointer.point];canvas.focus({preventScroll:true});$('cursor').classList.add('pouring');if(tool==='cocoa'){if(!started){started=true;elapsed=0;}fluid.step(1/120,{active:true,tool,flow:pressure,height:0,point:pointer.point,delta:[0,0]});fluid.render();}},
@@ -57,7 +79,7 @@ async function complete(){
   let target;
   try{target=await referenceMask(level);}catch(error){paused=false;$('finish').disabled=false;toast('参考图未能加载，请稍后再试');console.error(error);return;}
   finished=true;fluid.render();
-  const score=matchPattern(foamMask(fluid.readMilk(),fluid.d),target);
+  const score=matchPattern(rotateMask(foamMask(fluid.readMilk(),fluid.d),64,cupAngle),target);
   const passed=progress.record(score),allDone=passed&&progress.current===LEVELS.length-1;
   lastResult={score,passed,levelIndex:progress.current};saveProgress();
   $('match-score').textContent=score.toFixed(1)+'%';
@@ -65,7 +87,7 @@ async function complete(){
   $('result-title').textContent=allDone?'三关全部完成':passed?level.name+' · 已通关':'再练一杯';
   $('result-description').textContent=passed?(allDone?'爱心、麦穗和白天鹅，都留下了你的作品。':'已达到 70%，下一关已解锁。'):'匹配度达到 70% 即可通关，试着对照参考图调整轮廓。';
   $('result-reference').innerHTML=referenceMarkup(level);
-  $('result-artwork').src=canvas.toDataURL('image/png');
+  $('result-artwork').src=orientedArtwork().toDataURL('image/png');
   $('result-next').hidden=!passed;$('result-next').textContent=progress.current===LEVELS.length-1?'再挑战爱心':'下一关 · '+LEVELS[progress.current+1].name;
   $('result').showModal();$('status').textContent=passed?'已通关':'本次未通关';$('finish').disabled=true;$('demo').textContent='看一次手法 ▷';levelChanged();
 }
@@ -73,10 +95,11 @@ function selectLevel(index){if(!progress.select(index))return false;saveProgress
 function nextLevel(){if(!lastResult?.passed||lastResult.levelIndex!==progress.current)return false;return selectLevel(progress.current===LEVELS.length-1?0:progress.current+1);}
 $('result-next').onclick=nextLevel;
 $('finish').onclick=complete;
-function save(){fluid.render();const out=document.createElement('canvas');out.width=1200;out.height=1400;const c=out.getContext('2d');c.fillStyle='#f4f0e8';c.fillRect(0,0,1200,1400);c.fillStyle='#364c3b';c.textAlign='center';c.font='30px "PingFang SC",sans-serif';c.fillText('一 杯 之 间',600,120);c.font='12px sans-serif';c.fillText('THE LITTLE LATTE LAB',600,150);c.shadowColor='#39352235';c.shadowBlur=45;c.shadowOffsetY=20;c.fillStyle='#fdfbf3';c.beginPath();c.arc(600,710,465,0,Math.PI*2);c.fill();c.shadowColor='transparent';c.save();c.beginPath();c.arc(600,710,420,0,Math.PI*2);c.clip();c.drawImage(canvas,180,290,840,840);c.restore();c.fillStyle='#7c856d';c.font='18px "PingFang SC",sans-serif';c.fillText('一点点耐心，一杯自己的作品。',600,1240);c.font='12px sans-serif';c.fillText('MADE BY YOU · '+new Date().toLocaleDateString('zh-CN'),600,1280);out.toBlob(blob=>{const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='一杯之间-我的拉花.png';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);toast('这一杯已保存为图片');},'image/png');}
+function orientedArtwork(){const out=document.createElement('canvas');out.width=canvas.width;out.height=canvas.height;const context=out.getContext('2d');context.translate(out.width/2,out.height/2);context.rotate(cupAngle);context.drawImage(canvas,-out.width/2,-out.height/2);return out;}
+function save(){fluid.render();const out=document.createElement('canvas');out.width=1200;out.height=1400;const c=out.getContext('2d');c.fillStyle='#f4f0e8';c.fillRect(0,0,1200,1400);c.fillStyle='#364c3b';c.textAlign='center';c.font='30px "PingFang SC",sans-serif';c.fillText('一 杯 之 间',600,120);c.font='12px sans-serif';c.fillText('THE LITTLE LATTE LAB',600,150);c.shadowColor='#39352235';c.shadowBlur=45;c.shadowOffsetY=20;c.fillStyle='#fdfbf3';c.beginPath();c.arc(600,710,465,0,Math.PI*2);c.fill();c.shadowColor='transparent';c.save();c.beginPath();c.arc(600,710,420,0,Math.PI*2);c.clip();c.drawImage(orientedArtwork(),180,290,840,840);c.restore();c.fillStyle='#7c856d';c.font='18px "PingFang SC",sans-serif';c.fillText('一点点耐心，一杯自己的作品。',600,1240);c.font='12px sans-serif';c.fillText('MADE BY YOU · '+new Date().toLocaleDateString('zh-CN'),600,1280);out.toBlob(blob=>{const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='一杯之间-我的拉花.png';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);toast('这一杯已保存为图片');},'image/png');}
 $('save').onclick=save;$('result-save').onclick=save;
 $('demo').onclick=()=>{if(demoTime!==null){demoTime=null;stop();$('demo').textContent='看一次手法 ▷';return;}mode='free';$('free').classList.add('selected');$('challenge').classList.remove('selected');$('free').setAttribute('aria-pressed','true');$('challenge').setAttribute('aria-pressed','false');reset();setTool('milk');demoTime=0;$('demo').textContent='停止手法展示 □';$('status').textContent='跟着落点，观察奶泡被推开';};
-function frame(time){requestAnimationFrame(frame);if(document.hidden){lastTime=0;return;}const rawDt=lastTime?(time-lastTime)/1000:1/60;const dt=Math.min(rawDt,.0333);lastTime=time;if(paused||finished)return;
+function frame(time){requestAnimationFrame(frame);if(document.hidden){lastTime=0;return;}const rawDt=lastTime?(time-lastTime)/1000:1/60;const dt=Math.min(rawDt,.0333);lastTime=time;if(paused||finished||rotationPointer!==null)return;
   let flow=latchedPour?buttonFlow:pointer.active?pressFlow:0,height=+$('height').value/100;
   if(demoTime!==null){demoTime+=dt;const t=demoTime;flow=.4;height=.06;if(t<1){pointer.point=[.5,.73];setToolIfNeeded('milk');pointer.active=true;}else if(t<9){const k=(t-1)/8;pointer.point=[.5+Math.sin(k*Math.PI*10)*(.17*(1-k)+.025),.73-k*.46];pointer.active=true;}else if(t<10.6){setToolIfNeeded('fine');pointer.point=[.5,.27+(t-9)/1.6*.49];pointer.active=true;flow=.4;}else{demoTime=null;stop();$('demo').textContent='看一次手法 ▷';$('status').textContent='试着亲手拉一杯';}showCursor();}
   if(used>=180)latchedPour=false;
@@ -90,4 +113,4 @@ function frame(time){requestAnimationFrame(frame);if(document.hidden){lastTime=0
 function setToolIfNeeded(value){if(tool!==value)setTool(value);}
 reset();requestAnimationFrame(frame);
 // Read-only runtime observations used for checking the numerical simulation.
-window.latte={selectLevel,nextLevel,pause:()=>{stop();paused=true;},resume:()=>{paused=false;lastTime=0;},selectTool:value=>{stop();setTool(value);},hold:(active,pressure=1)=>{if(finished)return;if(active&&used>=180)return;paused=false;latchedPour=active;buttonFlow=active?pressure:0;pointer.active=false;pointer.previous=[...pointer.point];},pressure:(value)=>{buttonFlow=value;},metrics:()=>fluid.metrics(),get state(){return {levelIndex:progress.current,unlocked:progress.unlocked,bestScores:[...progress.best],result:lastResult,tool,mode,used,elapsed,finished,paused,latchedPour,fill:used/180,flow:latchedPour?buttonFlow:pointer.active?pressFlow:0,demo:demoTime!==null};}};
+window.latte={selectLevel,nextLevel,pause:()=>{stop();paused=true;},resume:()=>{paused=false;lastTime=0;},selectTool:value=>{stop();setTool(value);},hold:(active,pressure=1)=>{if(finished)return;if(active&&used>=180)return;paused=false;latchedPour=active;buttonFlow=active?pressure:0;pointer.active=false;pointer.previous=[...pointer.point];},pressure:(value)=>{buttonFlow=value;},metrics:()=>fluid.metrics(),get state(){return {cupAngle,rotating:rotationPointer!==null,levelIndex:progress.current,unlocked:progress.unlocked,bestScores:[...progress.best],result:lastResult,tool,mode,used,elapsed,finished,paused,latchedPour,fill:used/180,flow:latchedPour?buttonFlow:pointer.active?pressFlow:0,demo:demoTime!==null};}};
