@@ -1,6 +1,6 @@
 const referenceBase=(import.meta.env?.BASE_URL??'/')+'references/';
 export const LEVELS=[
-  {id:'heart',name:'爱心',difficulty:'入门',hint:'贴近液面聚拢奶泡，轻摆出两侧圆弧，再用 High 沿中线收尖。',image:'heart-generated-v1.png',crop:[.089,.089,.78,.78]},
+  {id:'heart',name:'爱心',difficulty:'入门',hint:'贴近液面聚拢奶泡，轻摆出两侧圆弧，再调高高度，沿中线收尾。',image:'heart-generated-v1.png',crop:[.089,.089,.78,.78]},
   {id:'wheat',name:'麦穗',difficulty:'进阶',hint:'左右小幅摆动并缓慢后退，铺出层叠叶片，最后沿中线收出叶柄。',image:'wheat-generated-v1.png',crop:[.094,.095,.788,.788]},
   {id:'swan',name:'白天鹅',difficulty:'挑战',hint:'摆动铺出羽翼，放慢注奶形成身体，再牵出弯曲的脖颈和头部。',image:'swan-generated-v1.png',crop:[.079,.077,.81,.81]}
 ];

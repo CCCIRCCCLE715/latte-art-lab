@@ -1,3 +1,5 @@
+import {advanceReturn} from './pour-response.js';
+import {heightProfile} from './pour-height.js';
 // Stable-fluids passes adapted from Pavel Dobryakov's MIT-licensed WebGL Fluid
 // Simulation. See public/LICENSE-WebGL-Fluid.txt. Circular boundaries,
 // surface-source transport, bounded MacCormack dye and coffee shading are local.
@@ -20,6 +22,7 @@ export class CoffeeFluid {
     uniform sampler2D field, velocity, pressure, divergence, original, backward, ageField;
     uniform float dt, decay, radius, amount, source, height, viscosity, jet, fill, advance;
     uniform vec2 point, flowPoint, motion, previousPoint;
+    uniform float returnStrength, pourPhase, rocking, textureStrength, streamScale;
     const float R=.496;
     bool inside(vec2 p){return distance(p,vec2(.5))<R;}
     vec2 wall(vec2 p){vec2 q=p-.5;return .5+q*min(1.,.493/max(length(q),.00001));}
@@ -32,19 +35,60 @@ export class CoffeeFluid {
       // New milk pushes from its actual contact point; the broad return flow
       // follows the slower pour center so hand oscillations do not steer it.
       vec2 contact=p-point;float contact2=dot(contact,contact);
-      v+=source*contact/(contact2+radius*radius*.6)*exp(-contact2/.32);
+      float developed=max(smoothstep(.25,.85,returnStrength),textureStrength*.95);
+      // A tilted cup carries added surface volume forward. Once the return
+      // establishes, the rear is a return route, not a second outward outlet.
+      // Angular weighting avoids a horizontal band where the expanding
+      // shoulder suddenly switches from outward flow to return flow.
+      float forwardBias=.5+.5*contact.y/sqrt(contact2+.008);
+      float discharge=mix(1.,.30+1.25*forwardBias,developed);
+      v+=source*discharge*contact/(contact2+radius*radius*.6)*exp(-contact2/.32);
       vec2 left=q-vec2(-.14,.035),right=q-vec2(.14,.035);
-      v+=jet*(vec2(-left.y,left.x)/(dot(left,left)+.020)
+      vec2 initialRoll=(vec2(-left.y,left.x)/(dot(left,left)+.020)
              -vec2(-right.y,right.x)/(dot(right,right)+.020))*exp(-r2/.60);
+      // As a stationary stream establishes, its return path closes beside
+      // the actual inlet, rather than circulating far behind the milk pool.
+      // Derivatives of one Gaussian streamfunction provide both the forward
+      // branch and the two inward-turning branches, without painting a shape.
+      float rollWidth=mix(.095,.060,textureStrength)*streamScale;
+      vec2 wake=p-mix(point,flowPoint,.70)-vec2(0.,mix(.045,.027,textureStrength)*streamScale);
+      float side=wake.x/rollWidth,along=wake.y/rollWidth;
+      float envelope=exp(-.5*(side*side+along*along));
+      vec2 inletRoll=mix(6.8,10.,textureStrength)*envelope*vec2(wake.x*wake.y/(rollWidth*rollWidth),1.-side*side);
+      v+=jet*mix(initialRoll,inletRoll,developed);
+      // A rounded core joins the returning lobes along an elliptical arc.
+      // Avoid concentrating the junction into a triangular cusp.
+      vec2 cleft=p-mix(point,flowPoint,.70)+vec2(0.,.045);
+      float cross=sqrt(cleft.x*cleft.x+.000324);
+      float channel=exp(-cross/.025-.5*pow(cleft.y/.055,2.));
+      v+=source*1.35*developed*channel*vec2(
+        cleft.x*cleft.y/(.055*.055),1.-cleft.x*cleft.x/(.025*cross));
       // Keep the advancing front moving after the local eddies weaken.
       // The circular wall still removes outward motion at the meniscus.
-      v.y+=advance*smoothstep(.08,.30,q.y)*(1.-smoothstep(.24,.46,abs(q.x)));
+      float advancing=.5+.5*tanh((q.y-.14)/.10);
+      v.y+=advance*(1.-.20*developed)*advancing*exp(-pow(q.x/.30,2.));
+      // The returning shoulders gently narrow the forward pool. Spread this
+      // strain across the whole front instead of driving a narrow centre jet.
+      float frontStrain=source*1.6*developed*advancing*exp(-contact2/.24);
+      v+=frontStrain*vec2(-contact.x,.20*max(contact.y,0.));
       vec2 n=normalize(p-.5+vec2(.00001));
+      // Approach the wall gradually instead of pushing the foam hard into it.
+      float outward=max(dot(v,n),0.);
+      v-=n*outward*.98*smoothstep(.40,.475,length(p-.5));
       v-=n*dot(v,n)*smoothstep(.472,R,length(p-.5));return v;
     }
     float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
     float softNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*f*(f*(f*6.-15.)+10.);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);}
     float pressureAt(vec2 p,float c){return inside(p)?texture(pressure,p).r:c;}
+    float milkExchange(float r){
+      // Rocking feeds a compact stream, leaving the returning coffee lanes
+      // open. A settled pour fills its inlet more broadly. Both kernels have
+      // the same integrated source strength, so rocking does not reduce flow.
+      float gaussian=exp(-r*r/3.92);
+      float compact=2.77*gaussian*(1.-smoothstep(.85,1.8,r));
+      float footprint=mix(gaussian,compact,smoothstep(.10,.55,rocking));
+      return 1.-exp(-amount*(.20/1.96)*footprint);
+    }
     `;
     const shaders={
       copy:`frag=texture(field,uv);`,
@@ -86,7 +130,7 @@ export class CoffeeFluid {
       vec2 entrained=length(motion)*axial*(direction*forward
         +across*(2.*along*side/(lengthScale*lengthScale))*profile);
       vec2 v=texture(field,uv).xy;
-      v=mix(v,entrained,1.-exp(-dt*65.));
+      v=mix(v,entrained,amount*(1.-exp(-dt*65.)));
       frag=inside(uv)?vec4(v,0.,1.):vec4(0.);`,
       confineHigh:`vec2 ab=point-previousPoint;
       float t=clamp(dot(uv-previousPoint,ab)/max(dot(ab,ab),.0000001),0.,1.);
@@ -94,13 +138,13 @@ export class CoffeeFluid {
       // Pressure projection spreads forces globally: confine the resulting
       // velocity too, not just the input force. Fade gently to exact zero.
       float local=1.-smoothstep(radius*.58,radius,distanceToStroke);
-      frag=vec4(texture(field,uv).xy*local,0.,1.);`,
+      frag=vec4(texture(field,uv).xy*mix(1.,local,amount),0.,1.);`,
       plunge:`vec4 c=texture(field,uv);vec2 ab=point-previousPoint;
       float t=clamp(dot(uv-previousPoint,ab)/max(dot(ab,ab),.0000001),0.,1.);
       vec2 q=uv-mix(previousPoint,point,t);
       // Protect displaced folds from visual fusion, without erasing a line
       // through the foam. Coffee enters through transport of existing liquid.
-      c.a=max(c.a,exp(-dot(q,q)/(radius*radius)));
+      c.a=max(c.a,amount*exp(-dot(q,q)/(radius*radius)));
       frag=c;`,
       ageMilk:`vec4 c=texture(field,uv);float foam=texture(original,uv).r;
       // Age travels with the milk, not with the cursor or screen position.
@@ -108,14 +152,16 @@ export class CoffeeFluid {
       float traveled=foam>.015?c.g:0.;
       if(amount>0.){vec2 ab=point-previousPoint;
         float t=clamp(dot(uv-previousPoint,ab)/max(dot(ab,ab),.0000001),0.,1.);
-        float w=1.-smoothstep(.60,1.10,length(uv-mix(previousPoint,point,t))/radius);
-        float retained=1.-w*(1.-exp(-amount));
+        float r=length(uv-mix(previousPoint,point,t))/radius;
+        float w=1.-smoothstep(.60,1.10,r);
+        float exchange=milkExchange(r);
+        float retained=1.-mix(w*(1.-exp(-amount)),exchange,smoothstep(.25,.85,returnStrength));
         age*=retained;traveled*=retained;}
       frag=vec4(age,traveled,foam>.015?c.ba:vec2(0.));`,
       softenTint:`vec2 e=1./vec2(textureSize(field,0));vec4 c=texture(field,uv);
       vec4 history=texture(ageField,uv);
-      float mature=smoothstep(1.2,3.5,history.r);
-      float pushed=smoothstep(.14,.30,history.g);
+      float mature=smoothstep(1.8,4.5,history.r);
+      float pushed=smoothstep(.18,.36,history.g);
       vec2 direction=history.ba/max(length(history.ba),.00001);
       // Only the trailing edge of old, displaced foam releases a wake.
       // A fresh pour or stationary milk cannot create an all-round halo.
@@ -124,8 +170,9 @@ export class CoffeeFluid {
       float trailing=smoothstep(.015,.22,ahead-behind);
       float thin=1.-smoothstep(.30,.85,c.r);
       float wake=mature*pushed*trailing*(1.-smoothstep(.05,.30,c.a));
-      float dissolved=c.r*(1.-exp(-dt*.45*thin*wake));
-      dissolved+=min(max(c.r-.80,0.),dt*.035*wake);
+      float dissolved=c.r*(1.-exp(-dt*.16*thin*wake));
+      // A wake has a finite tint budget; it cannot consume the whole band.
+      dissolved=min(dissolved,max(0.,.04-c.g)/1.3);
       c.r-=dissolved;
       // No radial diffusion: tint stretches with the advected liquid field.
       c.g=min(1.,c.g+dissolved*1.3);
@@ -134,7 +181,20 @@ export class CoffeeFluid {
       float t=clamp(dot(uv-previousPoint,ab)/max(dot(ab,ab),.0000001),0.,1.);
       float r=length(uv-mix(previousPoint,point,t))/radius;
       float w=1.-smoothstep(.60,1.10,r);
-      c.r=max(c.r,w*(1.-exp(-amount)));
+      float fresh=w*(1.-exp(-amount));
+      // A small flow makes a smaller opaque drop, not an invisible pale brush.
+      float core=mix(max(c.r,fresh),c.r+(1.-c.r)*fresh,1.-smoothstep(.6,1.5,amount));
+      float exchange=milkExchange(r);
+      c.r=mix(core,c.r+(1.-c.r)*exchange,smoothstep(.25,.85,returnStrength));
+      float incoming=mix(fresh,exchange,smoothstep(.25,.85,returnStrength));
+      c.g*=1.-incoming;
+      // Incoming foam entrains a small, varying amount of crema at its rim.
+      // Store that material in the advected field: older rims stretch into
+      // long ribbons in the return flow instead of remaining painted rings.
+      float rim=smoothstep(.65,1.8,r);
+      float lateral=smoothstep(.035,.24,abs(motion.x));
+      float entrained=.22+.36*softNoise(vec2(pourPhase*6.,3.4))+.30*lateral;
+      c.b=mix(c.b,mix(.16,entrained,rim),incoming*.75);
       frag=inside(uv)?c:vec4(0.);`,
       cocoa:`vec4 c=texture(field,uv);vec2 ab=point-previousPoint;
       float t=clamp(dot(uv-previousPoint,ab)/max(dot(ab,ab),.0000001),0.,1.);
@@ -145,14 +205,10 @@ export class CoffeeFluid {
       // Reuse the coffee surface tone instead of adding a darker pigment.
       c.a=max(c.a,deposit);frag=inside(uv)?c:vec4(0.);`,
       display:`vec2 q=uv-.5;float r=length(q);vec4 c=sampleLinear(field,uv);
-      // Only fuse faint coffee creases enclosed by foam on opposite sides.
-      // Evaluate once while shading so continued pouring cannot erase layers.
-      vec2 e=vec2(.008,0.);
-      float enclosed=max(min(sampleLinear(field,uv-e).r,sampleLinear(field,uv+e).r),
-        min(sampleLinear(field,uv-e.yx).r,sampleLinear(field,uv+e.yx).r));
-      float fusion=smoothstep(.70,.95,enclosed)*smoothstep(.15,.45,c.r)
-        *(1.-smoothstep(.05,.30,c.a));
-      float foam=smoothstep(.16,mix(.92,.81,fusion),c.r);
+      // Foam is an opaque surface layer, not a translucent dye wash. Keep
+      // coffee channels open instead of visually fusing their two milk banks.
+      // Only aged trailing tips release tint; the whole tail stays distinct.
+      float foam=smoothstep(.50,.64,c.r);
       // Filter color concentrations only; the foam mask remains sharp.
       vec2 trace=vec2(1.5)/vec2(textureSize(field,0));
       vec4 neighbors=(sampleLinear(field,uv+vec2(trace.x,0))+sampleLinear(field,uv-vec2(trace.x,0))
@@ -170,9 +226,15 @@ export class CoffeeFluid {
       float nearbyTravel=(sampleLinear(ageField,uv+vec2(travelStep.x,0)).g+sampleLinear(ageField,uv-vec2(travelStep.x,0)).g
         +sampleLinear(ageField,uv+vec2(0,travelStep.y)).g+sampleLinear(ageField,uv-vec2(0,travelStep.y)).g)*.25;
       float traveled=mix(sampleLinear(ageField,uv).g,nearbyTravel,.25);
-      float mixed=mix(.08,.20,smoothstep(0.,.40,traveled));
+      float cremaTrace=smoothstep(.25,.64,mix(c.b,neighbors.b,.15));
+      float mixed=.10+.04*smoothstep(0.,.40,traveled)+.06*cremaTrace;
       vec3 milk=mix(vec3(.955,.914,.820),coffee,mixed);
       vec3 color=mix(coffee,milk,foam);
+      // Thin transported crema ridges remain visible after stretching.
+      // Local contrast selects ribbons, rather than tinting the whole pool.
+      float ridge=smoothstep(.002,.016,max(c.b-neighbors.b,0.));
+      float carried=smoothstep(.015,.09,traveled);
+      color=mix(color,coffee,.45*ridge*carried*foam);
       // A restrained meniscus reflection and soft contact shadow. No foam ring.
       vec2 normal=q/max(r,.001);
       float light=dot(normal,normalize(vec2(-.65,.76)));
@@ -195,55 +257,69 @@ export class CoffeeFluid {
   target(n){const g=this.gl,t=g.createTexture();g.bindTexture(g.TEXTURE_2D,t);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MIN_FILTER,g.NEAREST);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MAG_FILTER,g.NEAREST);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_WRAP_S,g.CLAMP_TO_EDGE);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_WRAP_T,g.CLAMP_TO_EDGE);g.texImage2D(g.TEXTURE_2D,0,g.RGBA16F,n,n,0,g.RGBA,g.HALF_FLOAT,null);const f=g.createFramebuffer();g.bindFramebuffer(g.FRAMEBUFFER,f);g.framebufferTexture2D(g.FRAMEBUFFER,g.COLOR_ATTACHMENT0,g.TEXTURE_2D,t,0);if(g.checkFramebufferStatus(g.FRAMEBUFFER)!==g.FRAMEBUFFER_COMPLETE)throw new Error('无法创建流体缓冲区');return {t,f,n};}
   pair(n){return {read:this.target(n),write:this.target(n),swap(){[this.read,this.write]=[this.write,this.read];}};}
   run(name,target,values={}){const g=this.gl,{p,uniforms}=this.programs[name];g.useProgram(p);let unit=0;for(const [key,u] of Object.entries(uniforms)){const v=values[key];if(v===undefined)continue;if(u.type===g.SAMPLER_2D){g.activeTexture(g.TEXTURE0+unit);g.bindTexture(g.TEXTURE_2D,v.t);g.uniform1i(u.location,unit++);}else if(u.type===g.FLOAT_VEC2)g.uniform2fv(u.location,v);else g.uniform1f(u.location,v);}g.bindFramebuffer(g.FRAMEBUFFER,target?.f??null);g.viewport(0,0,target?.n??this.canvas.width,target?.n??this.canvas.height);g.drawArrays(g.TRIANGLES,0,3);}
-  reset(){this.highHoldTime=0;this.pourDuration=0;this.settleTime=0;this.fill=0;this.wasPouring=false;this.flowPoint=[.5,.5];this.jetStrength=0;this.sourceStrength=0;this.sourcePoint=[.5,.5];for(const pair of [this.vel,this.p,this.milkAge])for(const t of [pair.read,pair.write])this.run('clear',t);this.run('init',this.dye.read);this.run('init',this.dye.write);this.render();}
+  reset(){this.returnStrength=0;this.rocking=0;this.pourMotion=[0,0];this.highHoldTime=0;this.pourDuration=0;this.settleTime=0;this.fill=0;this.wasPouring=false;this.flowPoint=[.5,.5];this.jetStrength=0;this.sourceStrength=0;this.sourcePoint=[.5,.5];for(const pair of [this.vel,this.p,this.milkAge])for(const t of [pair.read,pair.write])this.run('clear',t);this.run('init',this.dye.read);this.run('init',this.dye.write);this.render();}
   step(dt,input){
     const pouring=input?.active;const tool=input?.tool??'milk';
-    this.highHoldTime=pouring&&tool==='fine'?this.highHoldTime+dt:0;const h=input?.height??0;const liquid=tool==='milk'||tool==='cocoa';
+    const profile=heightProfile(input?.height??0,tool),h=profile.height;
+    this.highHoldTime=pouring&&profile.cut>0?this.highHoldTime+dt:0;const liquid=tool==='milk'||tool==='cocoa';
     const flow=(input?.flow??.55)*(liquid?MILK_FLOW_SCALE*(tool==='cocoa'?.5:1):1);
-    const radius=tool==='needle'?.009:tool==='fine'?.024:.016+Math.sqrt(flow)*.010;
+    const streamScale=Math.sqrt(Math.min(1,flow/(.75*MILK_FLOW_SCALE)));
+    const radius=tool==='needle'?.009:tool==='fine'?.024:(.016+Math.sqrt(flow)*.010)*streamScale;
     if(!pouring){
       if(this.wasPouring){
         // Retain part of the moving surface momentum, without adding volume.
-        this.run('settle',this.vel.write,{velocity:this.vel.read,point:this.sourcePoint,flowPoint:this.flowPoint,radius,source:0,jet:this.jetStrength*.70,advance:Math.max(this.sourceStrength,0)*3*.90,amount:.18+.82*(1.-Math.exp(-this.pourDuration/.6))});this.vel.swap();
+        this.run('settle',this.vel.write,{textureStrength:0,streamScale:1,velocity:this.vel.read,point:this.sourcePoint,flowPoint:this.flowPoint,radius,returnStrength:this.returnStrength,source:0,jet:this.jetStrength*.70,advance:Math.max(this.sourceStrength,0)*2.4*.90,amount:.18+.82*(1.-Math.exp(-this.pourDuration/.6))});this.vel.swap();
         this.run('copy',this.restBase,{field:this.dye.read});this.run('copy',this.restAge,{field:this.milkAge.read});this.settleTime=2.4;
       }
-      this.sourceStrength=0;this.jetStrength=0;this.wasPouring=false;
-      if(this.settleTime<=0){this.ageAndSoften(dt);return;}
+      this.sourceStrength=0;this.jetStrength=0;this.returnStrength=0;this.wasPouring=false;
+      if(this.settleTime<=0){return;}
       this.settleTime=Math.max(0,this.settleTime-dt);
       // Integrate exponentially decaying forward momentum from the release
       // frame. Its bounded travel neither reverses nor repeatedly blurs foam.
       const elapsed=2.4-this.settleTime;
       const travel=(1.-Math.exp(-2.1*elapsed))/2.1*(this.reducedMotion.matches?.35:1.);
-      this.run('transport',this.dye.write,{field:this.restBase,velocity:this.vel.read,point:this.sourcePoint,flowPoint:this.flowPoint,radius:.04,source:0,jet:0,advance:0,dt:travel});this.dye.swap();
+      this.run('transport',this.dye.write,{textureStrength:0,streamScale:1,field:this.restBase,velocity:this.vel.read,point:this.sourcePoint,flowPoint:this.flowPoint,radius:.04,source:0,jet:0,advance:0,dt:travel});this.dye.swap();
       // The release frame is resampled each time, so age by elapsed time
       // here rather than accumulating the same interval repeatedly.
-      this.run('transportAge',this.milkAge.write,{field:this.restAge,velocity:this.vel.read,point:this.sourcePoint,flowPoint:this.flowPoint,radius:.04,source:0,jet:0,advance:0,dt:travel});this.milkAge.swap();
-      this.ageAndSoften(elapsed);
+      this.run('transportAge',this.milkAge.write,{textureStrength:0,streamScale:1,field:this.restAge,velocity:this.vel.read,point:this.sourcePoint,flowPoint:this.flowPoint,radius:.04,source:0,jet:0,advance:0,dt:travel});this.milkAge.swap();
+      this.ageAndSoften(elapsed,{},travel);
       if(this.settleTime===0)this.run('clear',this.vel.read);
       return;
     }else this.settleTime=0;
+    // Side-to-side rocking should stretch the inlet rim without repeatedly
+    // destroying the broad return. Measure travel of the slower pour centre.
+    // Pointer events may arrive less often than display frames. Preserve a
+    // short velocity history instead of alternating between spikes and zero.
+    this.pourMotion=liquid&&this.wasPouring?this.pourMotion.map((v,i)=>v+(input.delta[i]/dt-v)*(1.-Math.exp(-dt/.075))):[0,0];
+    const rockingTarget=Math.min(1,Math.abs(this.pourMotion[0])/.12);
+    this.rocking+=(rockingTarget-this.rocking)*(1.-Math.exp(-dt/.25));
+    const centerSpeed=this.wasPouring?Math.hypot(...input.point.map((v,i)=>(v-this.flowPoint[i])/.65)):0;
+    const returnSpeed=.70*centerSpeed+.30*Math.hypot(...this.pourMotion);
+    this.returnStrength=liquid&&flow>0?advanceReturn(this.returnStrength,returnSpeed,dt):0;
     this.pourDuration=this.wasPouring?this.pourDuration+dt:dt;
     this.run('advectVelocity',this.vel.write,{field:this.vel.read,velocity:this.vel.read,dt,decay:pouring?7.5:9.});this.vel.swap();
-    if(pouring&&tool==='fine'){
+    if(pouring&&profile.cut<1){const drag=tool==='needle'?12:.35+.9*profile.texture*this.rocking;this.run('force',this.vel.write,{field:this.vel.read,point:input.point,radius:tool==='needle'?.018:radius*(1.+.5*profile.texture),motion:input.delta.map(v=>Math.max(-.06,Math.min(.06,v*drag)))});this.vel.swap();}
+    if(pouring&&profile.cut>0){
       const speed=input.delta.map(v=>v/dt),length=Math.hypot(...speed);
       // A quick stroke gently catches both shoulders. Holding builds pull
       // smoothly, without widening the influence region or adding foam.
       const held=Math.min(1,Math.max(0,(this.highHoldTime-.25)/.95));
       const pull=.48+.34*held*held*(3-2*held);
       const strength=pull*flow*Math.min(1.,1.2/Math.max(length,.0001));
-      this.run('highForce',this.vel.write,{field:this.vel.read,point:input.point,previousPoint:input.point.map((v,i)=>v-input.delta[i]),radius:.075,dt,motion:speed.map(v=>v*strength)});this.vel.swap();
-    }else if(pouring){const drag=tool==='needle'?12:.35;this.run('force',this.vel.write,{field:this.vel.read,point:input.point,radius:tool==='needle'?.018:radius,motion:input.delta.map(v=>Math.max(-.06,Math.min(.06,v*drag)))});this.vel.swap();}
+      this.run('highForce',this.vel.write,{amount:profile.cut,field:this.vel.read,point:input.point,previousPoint:input.point.map((v,i)=>v-input.delta[i]),radius:.075,dt,motion:speed.map(v=>v*strength)});this.vel.swap();
+    }
     // Implicit velocity diffusion models viscosity without blurring the milk field.
     this.run('copy',this.viscousBase,{field:this.vel.read});
-    for(let i=0;i<6;i++){this.run('viscous',this.vel.write,{field:this.vel.read,original:this.viscousBase,dt,viscosity:tool==='fine'?.00006:.0007});this.vel.swap();}
+    for(let i=0;i<6;i++){this.run('viscous',this.vel.write,{field:this.vel.read,original:this.viscousBase,dt,viscosity:.0007*(1.-profile.cut)+.00006*profile.cut});this.vel.swap();}
     this.run('div',this.div,{velocity:this.vel.read});this.run('clear',this.p.read);
     for(let i=0;i<24;i++){this.run('pressure',this.p.write,{pressure:this.p.read,divergence:this.div});this.p.swap();}
     this.run('project',this.vel.write,{pressure:this.p.read,velocity:this.vel.read});this.vel.swap();
-    if(tool==='fine'){this.run('confineHigh',this.vel.write,{field:this.vel.read,point:input.point,previousPoint:input.point.map((v,i)=>v-input.delta[i]),radius:HIGH_INFLUENCE_RADIUS});this.vel.swap();}
+    if(profile.cut>0){this.run('confineHigh',this.vel.write,{amount:profile.cut,field:this.vel.read,point:input.point,previousPoint:input.point.map((v,i)=>v-input.delta[i]),radius:HIGH_INFLUENCE_RADIUS});this.vel.swap();}
     // Surface deposition is a 2.5D source: added milk displaces existing surface
     // material; it cannot be represented by a strictly divergence-free 2D field.
-    const targetSource=pouring&&tool!=='needle'?(tool==='fine'?0:.026)*flow*(1.-h*.85):0;
-    if(tool==='fine')this.sourceStrength=Math.min(this.sourceStrength,targetSource);
+    const retreat=Math.min(1,Math.max(0,-this.pourMotion[1]/.055));
+    const targetSource=pouring&&tool!=='needle'?.0234*profile.surface*flow*(1.-h*.45):0;
+    if(profile.cut===1)this.sourceStrength=0;
     this.sourceStrength+=(targetSource-this.sourceStrength)*(1.-Math.exp(-dt/.12));
     if(pouring){
       this.sourcePoint=[...input.point];
@@ -252,33 +328,33 @@ export class CoffeeFluid {
       this.flowPoint=this.flowPoint.map((v,i)=>v+(input.point[i]-v)*follow);
     }
     this.wasPouring=pouring;
-    const targetJet=pouring&&liquid?.058*flow*(1.-h*.65):0;
-    if(tool==='fine')this.jetStrength=0;
+    const targetJet=pouring&&liquid?.0493*flow*profile.surface*(1.+.35*profile.texture*this.rocking)*(1.-h*.30)*(1.-.72*profile.texture*retreat):0;
+    if(profile.cut===1)this.jetStrength=0;
     this.jetStrength+=(targetJet-this.jetStrength)*(1.-Math.exp(-dt/(pouring?.10:1.15)));
     const source=this.sourceStrength;
-    const args={velocity:this.vel.read,point:this.sourcePoint,flowPoint:this.flowPoint,radius:liquid?.04:radius,source,jet:this.jetStrength,advance:liquid?Math.max(source,0)*3:0,dt};
+    const args={streamScale,textureStrength:profile.texture*this.rocking,returnStrength:this.returnStrength,velocity:this.vel.read,point:this.sourcePoint,flowPoint:this.flowPoint,radius:liquid?.04*streamScale:radius,source,jet:this.jetStrength,advance:liquid?Math.max(source,0)*2.4:0,dt};
     this.run('transportAge',this.milkAge.write,{...args,field:this.milkAge.read});this.milkAge.swap();
     this.run('transport',this.forward,{...args,field:this.dye.read});
     this.run('transport',this.back,{...args,dt:-dt,field:this.forward});
     this.run('correct',this.dye.write,{...args,field:this.forward,original:this.dye.read,backward:this.back});this.dye.swap();
     if(pouring){
       const path={point:input.point,previousPoint:input.point.map((v,i)=>v-input.delta[i])};
-      if(tool==='fine'){
-        this.run('plunge',this.dye.write,{field:this.dye.read,...path,radius:.065});this.dye.swap();
+      if(profile.cut>0){
+        this.run('plunge',this.dye.write,{amount:profile.cut,field:this.dye.read,...path,radius:.065});this.dye.swap();
       }
       if(tool==='milk'){
-        this.run('milk',this.dye.write,{field:this.dye.read,...path,radius:radius*(1.-h*.5),amount:dt*240*flow*Math.pow(1.-h,.9)});this.dye.swap();
+        this.run('milk',this.dye.write,{rocking:this.rocking,motion:this.pourMotion,pourPhase:this.pourDuration,returnStrength:this.returnStrength,field:this.dye.read,...path,radius:radius*(1.-h*.85),amount:dt*240*flow*profile.surface*(1.-h*.4)});this.dye.swap();
       }
       if(tool==='cocoa'){
-        this.run('cocoa',this.dye.write,{field:this.dye.read,...path,radius:radius*(1.-h*.5),amount:dt*240*flow*Math.pow(1.-h,.9)});this.dye.swap();
+        this.run('cocoa',this.dye.write,{field:this.dye.read,...path,radius:radius*(1.-h*.85),amount:dt*240*flow*Math.pow(1.-h,.9)});this.dye.swap();
       }
 
     }
-    this.ageAndSoften(dt,tool==='milk'?{point:input.point,previousPoint:input.point.map((v,i)=>v-input.delta[i]),radius:radius*(1.-h*.5),amount:dt*240*flow*Math.pow(1.-h,.9)}:{});
+    this.ageAndSoften(dt,tool==='milk'?{rocking:this.rocking,point:input.point,previousPoint:input.point.map((v,i)=>v-input.delta[i]),radius:radius*(1.-h*.85),amount:dt*240*flow*profile.surface*(1.-h*.4)}:{});
   }
-  ageAndSoften(dt,deposit={}){
-    this.run('ageMilk',this.milkAge.write,{field:this.milkAge.read,original:this.dye.read,dt,amount:0,...deposit});this.milkAge.swap();
-    this.run('softenTint',this.dye.write,{field:this.dye.read,ageField:this.milkAge.read,dt});this.dye.swap();
+  ageAndSoften(dt,deposit={},wakeTime=dt){
+    this.run('ageMilk',this.milkAge.write,{returnStrength:this.returnStrength,field:this.milkAge.read,original:this.dye.read,dt,amount:0,...deposit});this.milkAge.swap();
+    this.run('softenTint',this.dye.write,{field:this.dye.read,ageField:this.milkAge.read,dt:wakeTime});this.dye.swap();
   }
   render(){this.run('display',null,{field:this.dye.read,ageField:this.milkAge.read,fill:this.fill});}
   readMilk(){const g=this.gl,a=new Float32Array(this.d*this.d*4);g.bindFramebuffer(g.FRAMEBUFFER,this.dye.read.f);g.readPixels(0,0,this.d,this.d,g.RGBA,g.FLOAT,a);return a;}
