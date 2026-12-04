@@ -1,0 +1,15 @@
+body.phone-receiver{height:100svh;overflow:hidden}
+.phone-receiver .phone-game{position:relative;width:100%;max-width:none;height:100svh;min-height:0;padding:0;display:block}
+.phone-receiver .phone-bottom,.phone-receiver .phone-header .done,.phone-receiver .phone-instruction{display:none!important}
+.phone-receiver #cup-slot{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(calc((100vw - 24px)*1.142077),calc((100svh - 36px)*1.153634));height:auto;aspect-ratio:1;margin:0;grid-column:auto;grid-row:auto}
+.phone-receiver .cup-area{width:100%;height:100%;aspect-ratio:1}
+.phone-receiver .phone-header{position:absolute;inset:max(12px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) auto max(14px,env(safe-area-inset-left));width:auto;height:auto;padding:0;display:flex;justify-content:space-between;align-items:flex-start;z-index:4;pointer-events:none}
+.phone-receiver .phone-header button{pointer-events:auto}
+.phone-receiver .reference-thumb{width:140px;gap:4px}
+.phone-receiver #level-thumbnail{width:132px;height:132px}
+.phone-receiver .phone-header h1{font-size:18px}
+.phone-receiver .pour-status{position:absolute;left:14px;bottom:max(24px,env(safe-area-inset-bottom));font-size:13px;min-height:44px;z-index:4}
+.phone-receiver .remote-panel{position:absolute;right:max(14px,env(safe-area-inset-right));bottom:max(20px,env(safe-area-inset-bottom));text-align:right;z-index:4;margin:0;padding:0}
+.phone-receiver .remote-panel p{font-size:11px;color:#66594c;margin:0 0 8px;max-width:min(65vw,300px)}
+.phone-receiver .remote-panel button{min-height:44px;padding:10px 30px;border:1px solid #897966;border-radius:25px;background:#e8ddd0;font-size:16px}
+@media(orientation:landscape){.phone-receiver .remote-panel p{max-width:220px}}

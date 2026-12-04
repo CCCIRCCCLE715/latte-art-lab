@@ -93,3 +93,10 @@ body{background:#c4b9ad url('/assets/vintage-metal-worktop-v1.png') center/cover
 
 .rotate-hint .rotate-arrowhead{fill:#fff;stroke:none}
 
+
+/* The rotation guide sits beneath the bowl and stays in screen coordinates. */
+.rotate-hint{transform:rotate(-90deg)}
+
+.reference-simulation{background:url('/assets/cup-gray-deep-v3.png') center/contain no-repeat}
+.reference-simulation>img{position:absolute;left:12.15%;top:13.95%;width:72%;height:72%;max-width:none;margin:0;border-radius:50%;object-fit:contain}
+.level-card>.reference-simulation>img{width:72%;height:72%}

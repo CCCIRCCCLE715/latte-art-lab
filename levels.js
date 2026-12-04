@@ -2,15 +2,22 @@ const referenceBase=(import.meta.env?.BASE_URL??'/')+'references/';
 export const LEVELS=[
   {id:'heart',name:'爱心',difficulty:'入门',hint:'贴近液面聚拢奶泡，轻摆出两侧圆弧，再调高高度，沿中线收尾。',image:'heart-generated-v1.png',crop:[.089,.089,.78,.78]},
   {id:'wheat',name:'麦穗',difficulty:'进阶',hint:'左右小幅摆动并缓慢后退，铺出层叠叶片，最后沿中线收出叶柄。',image:'wheat-generated-v1.png',crop:[.094,.095,.788,.788]},
-  {id:'swan',name:'白天鹅',difficulty:'挑战',hint:'摆动铺出羽翼，放慢注奶形成身体，再牵出弯曲的脖颈和头部。',image:'swan-generated-v1.png',crop:[.079,.077,.81,.81]}
+  {id:'swan',name:'白天鹅',difficulty:'挑战',hint:'中高度摆动铺底，斜着后退拉出单侧翅膀。抬高沿翼侧收回身体，换低流量拉弯颈，停一下放出头部，抬高收嘴尖。',tutorial:'https://www.xiaohongshu.com/discovery/item/689bc3d0000000001d0093f8?source=webshare&xsec_token=ABIbkdCqTgdJYgulAXd0b5EC8zPKf8Ubo9aaQZR9tmu_A=&xsec_source=pc_share',image:'swan-fluid-v2.png',mask:'swan-fluid-v2-mask.json',crop:[0,0,1,1]}
 ];
 export const PASS_SCORE=70;
 export function referenceMarkup(level){
+  if(level.id==='swan')return `<span class="reference-cup reference-simulation" role="img" aria-label="白天鹅拉花参考图"><img src="${referenceBase+level.image}" alt=""></span>`;
   return `<span class="reference-cup" role="img" aria-label="${level.name}拉花参考图"><img class="reference-art" src="${referenceBase+level.image}" alt=""></span>`;
 }
 const maskCache=new Map();
 export async function referenceMask(level,size=64){
   const key=level.id+size;if(maskCache.has(key))return maskCache.get(key);
+  if(level.mask){
+    const response=await fetch(referenceBase+level.mask);if(!response.ok)throw new Error('参考轮廓加载失败');
+    const source=await response.json();
+    const mask=Uint8Array.from({length:size*size},(_,i)=>source.data[Math.floor(Math.floor(i/size)*source.size/size)*source.size+Math.floor((i%size)*source.size/size)]);
+    maskCache.set(key,mask);return mask;
+  }
   const image=new Image();image.src=referenceBase+level.image;await image.decode();
   const canvas=document.createElement('canvas');canvas.width=canvas.height=size;
   const ctx=canvas.getContext('2d'),[x,y,w,h]=level.crop;
