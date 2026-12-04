@@ -106,7 +106,7 @@ body{background:#c4b9ad url('/assets/vintage-metal-worktop-v1.png') center/cover
   #cup-slot{width:calc(110% + 30.8px);margin:0;left:1%}
   .phone-bottom{padding-top:8px}
 }
-@media(max-width:599px) and (orientation:portrait) and (max-height:740px){
+@media(max-width:599px) and (orientation:portrait) and (max-height:850px){
   .phone-game{gap:3px;padding-top:max(8px,env(safe-area-inset-top));padding-bottom:max(4px,env(safe-area-inset-bottom))}
   .phone-header{height:64px}
   .reference-thumb{width:62px;gap:4px}
