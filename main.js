@@ -143,7 +143,10 @@ function frame(time){requestAnimationFrame(frame);if(document.hidden){lastTime=0
   else if(started&&demoTime===null)$('status').textContent=used>=180?'牛奶用完了 · 可以用拉花针收尾':'松一口气，看看这一杯';
   $('live-dot').classList.toggle('pouring',active);
   if(mode==='challenge'&&started){$('timer').textContent=Math.max(0,45-elapsed).toFixed(1)+' 秒';if(elapsed>=45){complete();return;}}
-  const start=pointer.previous,delta=pointer.point.map((v,i)=>(v-start[i])/steps);pointer.previous=[...pointer.point];updateLevel();if(active)showCursor();
+  // Low-flow detail strokes need a continuous contact velocity between pointer events.
+  const start=pointer.previous,follow=active&&demoTime===null&&tool==='milk'&&height===0&&flow<=.12?1-Math.exp(-dt/.045):1;
+  const contact=pointer.point.map((v,i)=>start[i]+(v-start[i])*follow),delta=contact.map((v,i)=>(v-start[i])/steps);
+  pointer.previous=contact;updateLevel();if(active)showCursor();
   for(let step=1;step<=steps;step++)fluid.step(1/60,{active,point:start.map((v,i)=>v+delta[i]*step),delta,flow,height,tool});
   fluid.render();
 }
