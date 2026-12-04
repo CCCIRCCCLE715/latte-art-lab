@@ -312,8 +312,10 @@ export class CoffeeFluid {
       // smoothly, without widening the influence region or adding foam.
       const held=Math.min(1,Math.max(0,(this.highHoldTime-.25)/.95));
       const pull=.80+.40*held*held*(3-2*held);
-      const strength=pull*flow*Math.min(1.,1.2/Math.max(length,.0001));
-      this.run('highForce',this.vel.write,{amount:profile.cut,field:this.vel.read,point:input.point,previousPoint:input.point.map((v,i)=>v-input.delta[i]),radius:.075,dt,motion:speed.map(v=>v*strength)});this.vel.swap();
+      // At a fixed high pour, reducing volume narrows the jet contact.
+      // Keep its local pull while lowering the area it can entrain.
+      const strength=pull*flow/Math.max(.16,streamScale*streamScale)*Math.min(1.,1.2/Math.max(length,.0001));
+      this.run('highForce',this.vel.write,{amount:profile.cut,field:this.vel.read,point:input.point,previousPoint:input.point.map((v,i)=>v-input.delta[i]),radius:.075*Math.max(.4,streamScale),dt,motion:speed.map(v=>v*strength)});this.vel.swap();
     }
     // Implicit velocity diffusion models viscosity without blurring the milk field.
     this.run('copy',this.viscousBase,{field:this.vel.read});
@@ -321,7 +323,7 @@ export class CoffeeFluid {
     this.run('div',this.div,{velocity:this.vel.read});this.run('clear',this.p.read);
     for(let i=0;i<24;i++){this.run('pressure',this.p.write,{pressure:this.p.read,divergence:this.div});this.p.swap();}
     this.run('project',this.vel.write,{pressure:this.p.read,velocity:this.vel.read});this.vel.swap();
-    if(profile.cut>0){this.run('confineHigh',this.vel.write,{amount:profile.cut,field:this.vel.read,point:input.point,previousPoint:input.point.map((v,i)=>v-input.delta[i]),radius:HIGH_INFLUENCE_RADIUS});this.vel.swap();}
+    if(profile.cut>0){this.run('confineHigh',this.vel.write,{amount:profile.cut,field:this.vel.read,point:input.point,previousPoint:input.point.map((v,i)=>v-input.delta[i]),radius:HIGH_INFLUENCE_RADIUS*Math.max(.45,streamScale)});this.vel.swap();}
     // Surface deposition is a 2.5D source: added milk displaces existing surface
     // material; it cannot be represented by a strictly divergence-free 2D field.
     const retreat=Math.min(1,Math.max(0,-(this.pourMotion[0]*(this.pourDirection?.[0]??0)+this.pourMotion[1]*(this.pourDirection?.[1]??1))/.055));
