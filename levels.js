@@ -2,7 +2,7 @@ const referenceBase=(import.meta.env?.BASE_URL??'/')+'references/';
 export const LEVELS=[
   {id:'heart',name:'爱心',difficulty:'入门',hint:'贴近液面聚拢奶泡，轻摆出两侧圆弧，再调高高度，沿中线收尾。',image:'heart-generated-v1.png',crop:[.089,.089,.78,.78]},
   {id:'wheat',name:'麦穗',difficulty:'进阶',hint:'左右小幅摆动并缓慢后退，铺出层叠叶片，最后沿中线收出叶柄。',image:'wheat-generated-v1.png',crop:[.094,.095,.788,.788]},
-  {id:'swan',name:'白天鹅',difficulty:'挑战',hint:'中高度摆动铺底，斜着后退拉出单侧翅膀。抬高沿右肩牵回，保留层间细纹。低流量拉弯颈，定点聚成头部，再抬高拉出尖嘴。',tutorial:'https://www.xiaohongshu.com/discovery/item/689bc3d0000000001d0093f8?source=webshare&xsec_token=ABIbkdCqTgdJYgulAXd0b5EC8zPKf8Ubo9aaQZR9tmu_A=&xsec_source=pc_share',image:'swan-fluid-v3.png',mask:'swan-fluid-v3-mask.json',crop:[0,0,1,1]}
+  {id:'swan',name:'白天鹅',difficulty:'挑战',hint:'中高度摆动铺底，沿内侧退拉翅膀。抬高沿羽尖收向靠杯心的翼根，小流量整理身体边界。低位拉弯颈，定点聚成头部，抬高收出尖嘴。',tutorial:'https://www.xiaohongshu.com/discovery/item/689bc3d0000000001d0093f8?source=webshare&xsec_token=ABIbkdCqTgdJYgulAXd0b5EC8zPKf8Ubo9aaQZR9tmu_A=&xsec_source=pc_share',image:'swan-fluid-v4.png',mask:'swan-fluid-v4-mask.json',crop:[0,0,1,1]}
 ];
 export const PASS_SCORE=70;
 export function referenceMarkup(level){

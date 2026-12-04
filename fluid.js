@@ -337,7 +337,8 @@ export class CoffeeFluid {
       this.flowPoint=this.flowPoint.map((v,i)=>v+(input.point[i]-v)*follow);
     }
     this.wasPouring=pouring;
-    const detailStrength=Math.min(1,Math.max(0,1-((input?.flow??.55)-.12)/.20));
+    // A small textured pour works locally, preserving the previously laid base.
+    const detailStrength=Math.min(1,Math.max(0,1-((input?.flow??.55)-.12)/.20,profile.texture*.42*(.75-(input?.flow??.55))/.43));
     this.detailStrength=detailStrength;
     const targetJet=pouring&&liquid?.0493*flow*profile.surface*(1.+.35*profile.texture*this.rocking)*(1.-h*.30)*(1.-.72*profile.texture*retreat)*(1.-.85*detailStrength):0;
     if(profile.cut===1)this.jetStrength=0;
