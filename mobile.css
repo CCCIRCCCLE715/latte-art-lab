@@ -96,3 +96,25 @@ body{background:#c4b9ad url('/assets/vintage-metal-worktop-v1.png') center/cover
 
 /* The rotation guide sits beneath the bowl and stays in screen coordinates. */
 .rotate-hint{transform:rotate(-90deg)}
+
+/* Portrait phones prioritize the bowl width; compact spacing keeps controls visible. */
+@media(max-width:599px) and (orientation:portrait){
+  .phone-game{gap:8px;padding-top:max(12px,env(safe-area-inset-top));padding-bottom:max(16px,env(safe-area-inset-bottom))}
+  .phone-header{height:90px;flex-shrink:0}
+  .reference-thumb{width:78px;gap:6px}
+  #level-thumbnail{width:74px;height:74px}
+  #cup-slot{width:calc(110% + 30.8px);margin:0;left:1%}
+  .phone-bottom{padding-top:8px}
+}
+@media(max-width:599px) and (orientation:portrait) and (max-height:740px){
+  .phone-game{gap:3px;padding-top:max(8px,env(safe-area-inset-top));padding-bottom:max(4px,env(safe-area-inset-bottom))}
+  .phone-header{height:64px}
+  .reference-thumb{width:62px;gap:4px}
+  #level-thumbnail{width:56px;height:56px}
+  .reference-thumb>.reference-label{font-size:8px}
+  .phone-bottom{padding-top:0;gap:8px}
+  .knob-control{gap:6px}
+  .knob-label{font-size:14px}
+  .pour-status{min-height:22px;font-size:13px}
+  .phone-instruction{font-size:9px;line-height:12px}
+}
