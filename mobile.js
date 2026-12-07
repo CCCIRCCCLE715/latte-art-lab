@@ -25,7 +25,7 @@ function syncPour(){
   $('flow-dial').disabled=state.finished;$('height-dial').disabled=state.finished;
   app.classList.toggle('pouring',pouring);
   document.querySelector('.phone-instruction').textContent=state.tool==='cocoa'?'点按画点 · 拖动画线 · 再点可可笔恢复注奶':'长按杯面注奶 · 点击切换流量和高度';
-  $('phone-status').textContent=state.finished?(state.result?.practice?'练习完成':state.result?.passed?'已通关':'再练一杯'):state.paused?'已暂停':state.demo?state.demoStage:state.tool==='cocoa'?(pouring?'描绘中':'可可笔已就绪'):state.used>=180&&new URLSearchParams(location.search).get('remote')!=='1'?'牛奶已用完':pouring?'注奶中':state.used>0?'停流中':'准备好了';
+  $('phone-status').textContent=state.finished?(state.result?.practice?'练习完成':state.result?.passed?'已通关':'再练一杯'):state.paused?'已暂停':state.demo?state.demoStage:state.tool==='cocoa'?(pouring?'描绘中':'可可笔已就绪'):state.used>=180?'牛奶已用完':pouring?'注奶中':state.used>0?'停流中':'准备好了';
 }
 selectTool('milk');
 setInterval(syncPour,120);
@@ -50,10 +50,8 @@ function renderLevel(){
   $('reference-title').textContent=level.name;
   $('reference-hint').textContent=level.hint;
   $('reference-source').innerHTML=level.tutorial?`教程：<a href="${level.tutorial}" target="_blank" rel="noopener noreferrer">不吃熊猫 · 天鹅拉花教学</a>`:'';
-  $('level-list').innerHTML=LEVELS.map((item,index)=>`<button class="level-card" data-level="${index}" ${index>state.unlocked?'disabled':''} aria-current="${index===state.levelIndex?'step':'false'}">${referenceMarkup(item)}<span class="level-copy"><strong>${index+1}. ${item.name}</strong><small>${item.difficulty} · ${index>state.unlocked?'通过上一关后解锁':state.bestScores[index]>0?'最佳 '+state.bestScores[index].toFixed(1)+'%':'尚未完成'}</small></span><b aria-hidden="true">${index>state.unlocked?'⌑':state.bestScores[index]>=70?'✓':'›'}</b></button>`).join('');
+  $('level-list').innerHTML=LEVELS.map((item,index)=>`<button class="level-card" data-level="${index}" ${index>state.unlocked?'disabled':''} aria-current="${index===state.levelIndex?'step':'false'}">${referenceMarkup(item)}<span class="level-copy"><strong>${index+1}. ${item.name}</strong><small>${item.difficulty} · ${index>state.unlocked?'通过上一关后解锁':state.bestScores[index]>0?'最佳 '+state.bestScores[index].toFixed(1)+'%':'尚未完成'}</small></span><b aria-hidden="true">${index>state.unlocked?'⌑':state.bestScores[index]>=70?'✓':''}</b></button>`).join('');
   $('level-list').querySelectorAll('button').forEach(button=>button.onclick=()=>{window.latte.selectLevel(Number(button.dataset.level));$('level-dialog').close();});
 }
 window.addEventListener('latte-level-change',renderLevel);
 renderLevel();
-
-if(new URLSearchParams(location.search).get('remote')==='1')import('./phone-receiver.js');

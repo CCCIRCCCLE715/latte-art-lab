@@ -1,4 +1,4 @@
-# 羽叶 · 拉花
+# 咖啡拉花
 
 在手机或电脑上练习拉花的小网页。按住杯面倒奶，拖动落点，观察新液体把原有纹路推开。
 
@@ -44,6 +44,10 @@ WebGL2 速度场与浓度场分别以 160 × 160、640 × 640 分辨率计算。
 流体求解部分参考并改写自 [PavelDoGreat / WebGL-Fluid-Simulation](https://github.com/PavelDoGreat/WebGL-Fluid-Simulation)，保留其 [MIT 许可](public/LICENSE-WebGL-Fluid.txt)。圆形边界、表面源、咖啡着色和游戏交互为本项目的实现。
 
 三关参考图均为参照真实拉花形态制作的照片风格生成图，并非摄影作品。第二关麦穗和第三关白天鹅已更换新图，评分使用对应图片的奶泡轮廓。游戏手法回放单独保留，供练习操作；详见[参考图来源](public/references/ATTRIBUTION.md)和[天鹅手法说明](docs/swan-case.md)。
+
+## 手机触控版
+
+当前发布入口为单手机触控玩法，构建只生成根目录的 `index.html`。图片保留原始分辨率，流体计算网格与压力、黏性迭代次数保持不变。
 
 ## 当前进度
 

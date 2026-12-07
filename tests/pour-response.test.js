@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {advanceReturn} from '../pour-response.js';
+import {advanceReturn,surfaceTransportFlow} from '../pour-response.js';
 const evolve=(value,speed,seconds,hz)=>{for(let i=0;i<seconds*hz;i++)value=advanceReturn(value,speed,1/hz);return value;};
 test('holding rebuilds return flow while a traveling stroke disrupts it quickly',()=>{
  const held=evolve(0,0,3,60);
@@ -21,4 +21,13 @@ test('a short tap ends before the extra shoulder return starts',()=>{
  assert.ok(evolve(0,0,.15,60)<.25);
  assert.ok(evolve(0,0,1,60)>.25);
  assert.ok(evolve(0,0,1,60)<.85);
+});
+
+test('remote thin pours retain surface transport while stopping and standalone flow stay unchanged',()=>{
+ for(const flow of [.08,.16,.24,.36,.42]){
+  const volume=flow*.92;
+  assert.ok(surfaceTransportFlow(volume,true)>volume);
+  assert.equal(surfaceTransportFlow(volume,false),volume);
+ }
+ assert.equal(surfaceTransportFlow(0,true),0);
 });

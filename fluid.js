@@ -1,4 +1,4 @@
-import {advanceReturn} from './pour-response.js';
+import {advanceReturn,surfaceTransportFlow} from './pour-response.js';
 import {heightProfile} from './pour-height.js';
 // Stable-fluids passes adapted from Pavel Dobryakov's MIT-licensed WebGL Fluid
 // Simulation. See public/LICENSE-WebGL-Fluid.txt. Circular boundaries,
@@ -311,11 +311,11 @@ export class CoffeeFluid {
       // A quick stroke gently catches both shoulders. Holding builds pull
       // smoothly, without widening the influence region or adding foam.
       const held=Math.min(1,Math.max(0,(this.highHoldTime-.25)/.95));
-      const pull=.80+.40*held*held*(3-2*held);
+      const pull=(.80+.40*held*held*(3-2*held))*(input.highPull??1);
       // At a fixed high pour, reducing volume narrows the jet contact.
       // Keep its local pull while lowering the area it can entrain.
       const strength=pull*flow/Math.max(.16,streamScale*streamScale)*Math.min(1.,1.2/Math.max(length,.0001));
-      this.run('highForce',this.vel.write,{amount:profile.cut,field:this.vel.read,point:input.point,previousPoint:input.point.map((v,i)=>v-input.delta[i]),radius:.075*Math.max(.4,streamScale),dt,motion:speed.map(v=>v*strength)});this.vel.swap();
+      this.run('highForce',this.vel.write,{amount:profile.cut,field:this.vel.read,point:input.point,previousPoint:input.point.map((v,i)=>v-input.delta[i]),radius:.075*Math.max(.4,streamScale)*(input.cutTaper??1),dt,motion:speed.map(v=>v*strength)});this.vel.swap();
     }
     // Implicit velocity diffusion models viscosity without blurring the milk field.
     this.run('copy',this.viscousBase,{field:this.vel.read});
@@ -323,11 +323,16 @@ export class CoffeeFluid {
     this.run('div',this.div,{velocity:this.vel.read});this.run('clear',this.p.read);
     for(let i=0;i<24;i++){this.run('pressure',this.p.write,{pressure:this.p.read,divergence:this.div});this.p.swap();}
     this.run('project',this.vel.write,{pressure:this.p.read,velocity:this.vel.read});this.vel.swap();
-    if(profile.cut>0){this.run('confineHigh',this.vel.write,{amount:profile.cut,field:this.vel.read,point:input.point,previousPoint:input.point.map((v,i)=>v-input.delta[i]),radius:HIGH_INFLUENCE_RADIUS*Math.max(.45,streamScale)});this.vel.swap();}
+    if(profile.cut>0){this.run('confineHigh',this.vel.write,{amount:profile.cut,field:this.vel.read,point:input.point,previousPoint:input.point.map((v,i)=>v-input.delta[i]),radius:HIGH_INFLUENCE_RADIUS*Math.max(.45,streamScale)*(input.cutTaper??1)});this.vel.swap();}
     // Surface deposition is a 2.5D source: added milk displaces existing surface
     // material; it cannot be represented by a strictly divergence-free 2D field.
     const retreat=Math.min(1,Math.max(0,-(this.pourMotion[0]*(this.pourDirection?.[0]??0)+this.pourMotion[1]*(this.pourDirection?.[1]??1))/.055));
-    const targetSource=pouring&&tool!=='needle'?.0234*profile.surface*flow*(1.-h*.45):0;
+    const remoteTexture=input.textureCarry&&tool==='milk'&&profile.texture>0;
+    const transportFlow=surfaceTransportFlow(flow,remoteTexture);
+    const transportScale=remoteTexture?Math.sqrt(Math.min(1,transportFlow/(.75*MILK_FLOW_SCALE))):streamScale;
+    const textureCarry=input.textureCarry&&tool==='milk'?profile.texture*this.rocking:0;
+    const depositScale=1-.25*textureCarry;
+    const targetSource=pouring&&tool!=='needle'?.0234*profile.surface*transportFlow*(1.-h*.45)*(1+.35*textureCarry):0;
     if(profile.cut===1)this.sourceStrength=0;
     this.sourceStrength+=(targetSource-this.sourceStrength)*(1.-Math.exp(-dt/.12));
     if(pouring){
@@ -338,13 +343,13 @@ export class CoffeeFluid {
     }
     this.wasPouring=pouring;
     // A small textured pour works locally, preserving the previously laid base.
-    const detailStrength=Math.min(1,Math.max(0,1-((input?.flow??.55)-.12)/.20,profile.texture*.42*(.75-(input?.flow??.55))/.43));
+    const detailStrength=remoteTexture?0:Math.min(1,Math.max(0,1-((input?.flow??.55)-.12)/.20,profile.texture*.42*(.75-(input?.flow??.55))/.43));
     this.detailStrength=detailStrength;
-    const targetJet=pouring&&liquid?.0493*flow*profile.surface*(1.+.35*profile.texture*this.rocking)*(1.-h*.30)*(1.-.72*profile.texture*retreat)*(1.-.85*detailStrength):0;
+    const targetJet=pouring&&liquid?.0493*transportFlow*profile.surface*(1.+.35*profile.texture*this.rocking)*(1.-h*.30)*(1.-.72*profile.texture*retreat)*(1.-.85*detailStrength):0;
     if(profile.cut===1)this.jetStrength=0;
     this.jetStrength+=(targetJet-this.jetStrength)*(1.-Math.exp(-dt/(pouring?.10:1.15)));
     const source=this.sourceStrength;
-    const args={detailStrength,streamScale,textureStrength:profile.texture*this.rocking,returnStrength:this.returnStrength,velocity:this.vel.read,point:this.sourcePoint,flowPoint:this.flowPoint,radius:liquid?.04*streamScale:radius,source,jet:this.jetStrength,advance:liquid?Math.max(source,0)*2.4:0,dt};
+    const args={detailStrength,streamScale:transportScale,textureStrength:profile.texture*this.rocking,returnStrength:this.returnStrength,velocity:this.vel.read,point:this.sourcePoint,flowPoint:this.flowPoint,radius:liquid?.04*transportScale:radius,source,jet:this.jetStrength,advance:liquid?Math.max(source,0)*2.4*(1+.65*textureCarry):0,dt};
     this.run('transportAge',this.milkAge.write,{...args,field:this.milkAge.read});this.milkAge.swap();
     this.run('transport',this.forward,{...args,field:this.dye.read});
     this.run('transport',this.back,{...args,dt:-dt,field:this.forward});
@@ -355,14 +360,14 @@ export class CoffeeFluid {
         this.run('plunge',this.dye.write,{amount:profile.cut,field:this.dye.read,...path,radius:.065});this.dye.swap();
       }
       if(tool==='milk'&&profile.surface>0){
-        this.run('milk',this.dye.write,{rocking:this.rocking,motion:this.pourMotion,pourPhase:this.pourDuration,returnStrength:this.returnStrength,field:this.dye.read,...path,radius:radius*(1.-h*.85),amount:dt*240*flow*profile.surface*(1.-h*.4)});this.dye.swap();
+        this.run('milk',this.dye.write,{rocking:this.rocking,motion:this.pourMotion,pourPhase:this.pourDuration,returnStrength:this.returnStrength,field:this.dye.read,...path,radius:radius*(1.-h*.85),amount:dt*240*flow*profile.surface*(1.-h*.4)*depositScale});this.dye.swap();
       }
       if(tool==='cocoa'){
         this.run('cocoa',this.dye.write,{field:this.dye.read,...path,radius:radius*(1.-h*.85),amount:dt*240*flow*Math.pow(1.-h,.9)});this.dye.swap();
       }
 
     }
-    this.ageAndSoften(dt,tool==='milk'?{rocking:this.rocking,point:input.point,previousPoint:input.point.map((v,i)=>v-input.delta[i]),radius:radius*(1.-h*.85),amount:dt*240*flow*profile.surface*(1.-h*.4)}:{});
+    this.ageAndSoften(dt,tool==='milk'?{rocking:this.rocking,point:input.point,previousPoint:input.point.map((v,i)=>v-input.delta[i]),radius:radius*(1.-h*.85),amount:dt*240*flow*profile.surface*(1.-h*.4)*depositScale}:{});
   }
   ageAndSoften(dt,deposit={},wakeTime=dt){
     this.run('ageMilk',this.milkAge.write,{returnStrength:this.returnStrength,field:this.milkAge.read,original:this.dye.read,dt,amount:0,...deposit});this.milkAge.swap();
