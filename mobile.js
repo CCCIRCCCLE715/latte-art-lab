@@ -25,7 +25,7 @@ function syncPour(){
   $('flow-dial').disabled=state.finished;$('height-dial').disabled=state.finished;
   app.classList.toggle('pouring',pouring);
   document.querySelector('.phone-instruction').textContent=state.tool==='cocoa'?'点按画点 · 拖动画线 · 再点可可笔恢复注奶':'长按杯面注奶 · 点击切换流量和高度';
-  $('phone-status').textContent=state.finished?(state.result?.practice?'练习完成':state.result?.passed?'已通关':'再练一杯'):state.paused?'已暂停':state.demo?state.demoStage:state.tool==='cocoa'?(pouring?'描绘中':'可可笔已就绪'):state.used>=180?'牛奶已用完':pouring?'注奶中':state.used>0?'停流中':'准备好了';
+  $('phone-status').textContent=state.finished?(state.result?.practice?'练习完成':state.result?.passed?'已通关':'再练一杯'):state.paused?'已暂停':state.demo?state.demoStage:state.tool==='cocoa'?(pouring?'描绘中':'可可笔已就绪'):state.used>=180?'牛奶已用完':pouring?(state.assistStage?'麦穗矫正 · '+state.assistStage:'注奶中'):state.assistReadyToFinish?'可抬高自由收尾':state.used>0?'停流中':'准备好了';
 }
 selectTool('milk');
 setInterval(syncPour,120);
