@@ -1,10 +1,11 @@
 const unlimitedMilk=false;
-import {angleDelta,cupPoint,rotateMask} from './cup-rotation.js';
+import {angleDelta,cupPoint,remoteLanding,rotateMask} from './cup-rotation.js';
 import {bindPourInput} from './pressure-input.js';
 import {CoffeeFluid,MILK_FLOW_SCALE} from './fluid.js';
 import {heightProfile} from './pour-height.js';
 import {wheatCase,WHEAT_CASE_DURATION} from './wheat-case.js';
-import {WheatAssist} from './wheat-assist.js';
+import {WheatAssist,centerHeartPoint} from './wheat-assist.js';
+import {TouchFinishGesture} from './touch-finish.js';
 import {wheatPour,WHEAT_POUR_DURATION,wheatFill} from './wheat-pour.js';
 import {swanCase,SWAN_CASE_DURATION} from './swan-case.js';
 const cases={wheatPour:{sample:wheatPour,duration:WHEAT_POUR_DURATION,level:1},wheat:{sample:wheatCase,duration:WHEAT_CASE_DURATION,level:1},swan:{sample:swanCase,duration:SWAN_CASE_DURATION,level:2}};
@@ -24,7 +25,12 @@ let tool='milk',mode='levels',used=0,elapsed=0,started=false,finished=false,paus
 let latchedPour=false,pressFlow=0,buttonFlow=0;
 let simulationRemainder=0,sequencePrevious=[.5,.36];
 const wheatAssist=new WheatAssist();
-const wheatAssistEnabled=new URLSearchParams(location.search).get('assist')==='wheat';
+const touchFinish=new TouchFinishGesture();
+const urlParams=new URLSearchParams(location.search);
+const remoteMode=urlParams.get('remote')==='1';
+const wheatAssistEnabled=urlParams.get('assist')==='wheat';
+const heartCenterEnabled=urlParams.get('assist')==='heart'||(remoteMode&&urlParams.get('assist')!=='off'&&!wheatAssistEnabled);
+if(remoteMode){if(wheatAssistEnabled){if(progress.unlocked>=1)progress.select(1);else practiceLevel=1;}else{practiceLevel=null;progress.select(0);}}
 let wasPourActive=false,wasAssisted=false,lastStepPoint=[.5,.5];
 let cupAngle=0,rotationPointer=null,lastRotationAngle=0;
 const cupArea=document.querySelector('.cup-area');
@@ -32,8 +38,8 @@ const pointer={active:false,point:[.5,.5],previous:[.5,.5],delta:[0,0]};
 const tips={cocoa:'按住杯面画线或点一下，添上咖啡色的小装饰。',milk:'在同一个位置稍作停留，奶泡会向外撑开。移动越慢，花瓣越饱满。',fine:'抬高后划过奶泡，牵动已有的纹路。',needle:'针尖只带动已有的奶泡，不加牛奶。穿过白色边缘，试着勾出一片花瓣。'};
 function toast(text){$('toast').textContent=text;$('toast').classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('visible'),2400);}
 function setTool(value){tool=value;canvas.setAttribute('aria-label',tool==='cocoa'?'咖啡液面，点按画咖啡色圆点，按住拖动画线；空格绘制':'咖啡液面，按住并拖动倒奶；键盘方向键移动，空格倒奶');document.querySelectorAll('[data-tool]').forEach(b=>{const active=b.dataset.tool===tool;b.classList.toggle('active',active);b.setAttribute('aria-pressed',active);});$('tool-tip').textContent=tips[tool];$('cursor').classList.toggle('needle',tool==='needle');}
-function stop(){latchedPour=false;pressFlow=0;buttonFlow=0;pointer.active=false;activePointer=null;$('cursor').classList.remove('pouring');}
-function reset(){phoneSequence=false;stop();wheatAssist.reset();wasPourActive=false;wasAssisted=false;lastStepPoint=[.5,.5];cupAngle=0;fluid.pourDirection=[0,1];cupArea.style.transform='rotate(0rad)';setTool('milk');lastResult=null;fluid.reset();used=0;elapsed=0;started=false;finished=false;demoTime=null;paused=false;if(practiceLevel!==null){const first=cases[demoKind].sample(0);$('flow').value=first.flow*100;$('height').value=first.height*100;for(const id of ['flow','height'])$(id).dispatchEvent(new Event('input',{bubbles:true}));}$('result').close();$('milk-used').textContent='0';$('milk-fill').style.transform='scaleX(0)';$('status').textContent='咖啡已就绪';$('timer').textContent=mode==='challenge'?'45.0 秒 · 第一滴开始计时':'慢慢来，不计时';$('demo').textContent='看一次手法 ▷';$('finish').disabled=false;$('live-dot').classList.remove('pouring');updateLevel();levelChanged();}
+function stop(){touchFinish.reset();latchedPour=false;pressFlow=0;buttonFlow=0;pointer.active=false;activePointer=null;$('cursor').classList.remove('pouring');}
+function reset(){phoneSequence=false;stop();wheatAssist.reset();touchFinish.reset();wasPourActive=false;wasAssisted=false;lastStepPoint=[.5,.5];cupAngle=0;fluid.pourDirection=[0,1];cupArea.style.transform='rotate(0rad)';setTool('milk');lastResult=null;fluid.reset();used=0;elapsed=0;started=false;finished=false;demoTime=null;paused=false;if(practiceLevel!==null){const first=cases[demoKind].sample(0);$('flow').value=first.flow*100;$('height').value=first.height*100;for(const id of ['flow','height'])$(id).dispatchEvent(new Event('input',{bubbles:true}));}$('result').close();$('milk-used').textContent='0';$('milk-fill').style.transform='scaleX(0)';$('status').textContent='咖啡已就绪';$('timer').textContent=mode==='challenge'?'45.0 秒 · 第一滴开始计时':'慢慢来，不计时';$('demo').textContent='看一次手法 ▷';$('finish').disabled=false;$('live-dot').classList.remove('pouring');updateLevel();levelChanged();}
 function cupGeometry(){const rect=canvas.parentElement.getBoundingClientRect();return {cx:(rect.left+rect.right)/2,cy:(rect.top+rect.bottom)/2,diameter:canvas.offsetWidth*(.74+.26*Math.pow(fluid.fill,.75))};}
 function place(event){const {cx,cy,diameter}=cupGeometry();pointer.point=cupPoint(event.clientX,event.clientY,cx,cy,diameter,cupAngle);showCursor();}
 // Capture only the ceramic rim; pouring continues to use the liquid surface.
@@ -61,7 +67,7 @@ function updateLevel(){
   canvas.style.transform=`scale(${scale})`;
   canvas.parentElement.style.setProperty('--liquid-fill',fluid.fill);
 }
-function showCursor(point=pointer.point){const cup=canvas.parentElement,scale=.74+.26*Math.pow(fluid.fill,.75),w=cup.offsetWidth,h=cup.offsetHeight;$('cursor').style.left=(w/2+(point[0]-.5)*w*scale)+'px';$('cursor').style.top=(h/2+(.5-point[1])*h*scale)+'px';$('cursor').style.opacity='1';}
+function showCursor(point=pointer.point){const scale=.74+.26*Math.pow(fluid.fill,.75);$('cursor').style.left=(50+(point[0]-.5)*100*scale)+'%';$('cursor').style.top=(50+(.5-point[1])*100*scale)+'%';$('cursor').style.opacity='1';}
 function inCup(){return Math.hypot(pointer.point[0]-.5,pointer.point[1]-.5)<.475;}
 bindPourInput(canvas,{
   start(e,pressure){if(finished||paused)return false;demoTime=null;$('demo').textContent='看一次手法 ▷';place(e);if(!inCup())return false;activePointer=e.pointerId;pointer.active=true;pressFlow=pressure;pointer.previous=[...pointer.point];canvas.focus({preventScroll:true});$('cursor').classList.add('pouring');if(tool==='cocoa'){if(!started){started=true;elapsed=0;}fluid.step(1/120,{active:true,tool,flow:pressure*Number($('flow').value)/100,height:0,point:pointer.point,delta:[0,0]});fluid.render();}},
@@ -128,9 +134,8 @@ function frame(time){requestAnimationFrame(frame);if(document.hidden){lastTime=0
   // its fine coffee ribbons twice as often as 60 Hz displays.
   if(mode==='challenge'&&started)elapsed+=rawDt;
   simulationRemainder+=Math.min(rawDt,1/30);
-  const steps=Math.floor((simulationRemainder+1e-8)*60);
-  if(!steps)return;
-  const dt=steps/60;simulationRemainder=Math.max(0,simulationRemainder-dt);
+  if(simulationRemainder+1e-8<1/60)return;
+  const steps=1,dt=1/60;simulationRemainder=Math.min(Math.max(0,simulationRemainder-dt),dt);
   let flow=latchedPour?buttonFlow:pointer.active?pressFlow:0,height=+$('height').value/100,cutTaper=1;
   const sequenceTime=phoneSequence?demoTime:null;
   if(demoTime!==null){
@@ -149,8 +154,8 @@ function frame(time){requestAnimationFrame(frame);if(document.hidden){lastTime=0
   if(active&&!started){started=true;elapsed=0;}
   $('live-dot').classList.toggle('pouring',active);
   if(mode==='challenge'&&started){$('timer').textContent=Math.max(0,45-elapsed).toFixed(1)+' 秒';if(elapsed>=45){complete();return;}}
-  // Low-flow detail strokes need a continuous contact velocity between pointer events.
-  const start=pointer.previous,follow=active&&demoTime===null&&tool==='milk'&&height===0&&flow<=.12?1-Math.exp(-dt/.045):1;
+  // Low-flow detail strokes and remote 30Hz motion need smooth 60Hz contact velocity.
+  const start=pointer.previous,follow=active&&demoTime===null?(remoteMode?1-Math.exp(-dt/.032):tool==='milk'&&height===0&&flow<=.12?1-Math.exp(-dt/.045):1):1;
   const contact=pointer.point.map((v,i)=>start[i]+(v-start[i])*follow),delta=contact.map((v,i)=>(v-start[i])/steps);
   pointer.previous=contact;
   let lastGuided=null;
@@ -164,20 +169,28 @@ function frame(time){requestAnimationFrame(frame);if(document.hidden){lastTime=0
       sequencePrevious=[...point];
     }else{
       const rawPoint=start.map((v,i)=>v+delta[i]*step);
-      const guided=wheatAssist.step(1/60,{enabled:wheatAssistEnabled,levelId,active,demo:demoTime!==null,tool,point:rawPoint,flow,height});
+      const autoFinish=remoteMode?{triggered:false,height,flow}:touchFinish.update(1/60,{active,demo:demoTime!==null,tool,height,flow,delta,pourDirection:fluid.pourDirection,used});
+      const guided=wheatAssist.step(1/60,{enabled:wheatAssistEnabled,levelId,active,demo:demoTime!==null,tool,point:rawPoint,flow:autoFinish.flow,height:autoFinish.height});
       lastGuided=guided;
-      const stepPoint=guided.point;
-      const stepDelta=guided.assisted
+      const heartCentered=!guided.assisted&&heartCenterEnabled&&levelId==='heart'&&active&&demoTime===null&&tool==='milk'&&heightProfile(guided.height,tool).cut===0;
+      const stepPoint=heartCentered?centerHeartPoint(guided.point):guided.point;
+      const guidedStep=guided.assisted||heartCentered;
+      const stepDelta=guidedStep
         ?(!wasPourActive||!wasAssisted?[0,0]:[stepPoint[0]-lastStepPoint[0],stepPoint[1]-lastStepPoint[1]])
         :(!wasPourActive||wasAssisted?[0,0]:delta);
-      if(active&&(tool==='milk'||tool==='fine'))used=Math.min(180,used+(1/60)*(3*heightProfile(guided.height,tool).cut+18*MILK_FLOW_SCALE*heightProfile(guided.height,tool).surface)*guided.flow);
-      fluid.step(1/60,{active,point:stepPoint,delta:stepDelta,flow:guided.flow,height:guided.height,tool,cutTaper,highPull:unlimitedMilk&&!phoneSequence?1.5:1,textureCarry:unlimitedMilk&&!phoneSequence});
+      const isRemoteHigh=remoteMode&&active&&tool==='milk'&&heightProfile(guided.height,tool).cut>0;
+      const forwardDelta=stepDelta[0]*fluid.pourDirection[0]+stepDelta[1]*fluid.pourDirection[1];
+      const isRemoteHighReturn=isRemoteHigh&&forwardDelta<-1e-4;
+      const finalDelta=isRemoteHigh?[Math.max(0,forwardDelta)*fluid.pourDirection[0],Math.max(0,forwardDelta)*fluid.pourDirection[1]]:stepDelta;
+      const stepActive=active&&!isRemoteHighReturn;
+      if(stepActive&&(tool==='milk'||tool==='fine'))used=Math.min(180,used+(1/60)*(3*heightProfile(guided.height,tool).cut+18*MILK_FLOW_SCALE*heightProfile(guided.height,tool).surface)*guided.flow);
+      fluid.step(1/60,{active:stepActive,point:stepPoint,delta:finalDelta,flow:guided.flow,height:guided.height,tool,cutTaper,highPull:demoTime===null?1.6:1,textureCarry:unlimitedMilk&&!phoneSequence});
       lastStepPoint=stepPoint;
       wasPourActive=active;
-      wasAssisted=guided.assisted;
+      wasAssisted=guidedStep;
     }
   }
-  if(active){$('milk-used').textContent=Math.round(used);$('milk-fill').style.transform=`scaleX(${used/180})`;$('status').textContent=lastGuided?.assisted?'麦穗矫正 · '+lastGuided.stage:tool==='cocoa'?'可可笔描绘中':tool==='needle'?'针尖正在牵动奶泡':'奶泡正在铺开';}
+  if(active){$('milk-used').textContent=Math.round(used);$('milk-fill').style.transform=`scaleX(${used/180})`;$('status').textContent=touchFinish.active?'高位收尾中':lastGuided?.assisted?'麦穗矫正 · '+lastGuided.stage:tool==='cocoa'?'可可笔描绘中':tool==='needle'?'针尖正在牵动奶泡':'奶泡正在铺开';}
   else if(started&&demoTime===null)$('status').textContent=used>=180?'牛奶用完了 · 可以用拉花针收尾':wheatAssistEnabled&&levelId==='wheat'&&wheatAssist.readyToFinish?'麦穗主体已完成 · 可抬高自由收尾':'松一口气，看看这一杯';
   updateLevel();if(active)showCursor(lastStepPoint);
   fluid.render();
@@ -185,4 +198,13 @@ function frame(time){requestAnimationFrame(frame);if(document.hidden){lastTime=0
 function setToolIfNeeded(value){if(tool!==value)setTool(value);}
 reset();requestAnimationFrame(frame);
 // Read-only runtime observations used for checking the numerical simulation.
-window.latte={startExample,stopExample:()=>{demoTime=null;stop();},selectLevel,nextLevel,pause:()=>{stop();paused=true;},resume:()=>{paused=false;lastTime=0;},selectTool:value=>{demoTime=null;stop();setTool(value);},hold:(active,pressure=1)=>{if(finished)return;if(active&&!unlimitedMilk&&used>=180)return;paused=false;latchedPour=active;buttonFlow=active?pressure:0;pointer.active=false;pointer.previous=[...pointer.point];},pressure:(value)=>{buttonFlow=value;},metrics:()=>fluid.metrics(),artworkMask:()=>rotateMask(foamMask(fluid.readMilk(),fluid.d),64,cupAngle),get state(){return {phoneSequence,point:[...pointer.point],height:Number($('height').value)/100,cupAngle,rotating:rotationPointer!==null,practice:practiceLevel!==null,levelIndex:practiceLevel??progress.current,unlocked:progress.unlocked,bestScores:[...progress.best],result:lastResult,tool,mode,used,elapsed,finished,paused,latchedPour,fill:used/180,flow:(latchedPour?buttonFlow:pointer.active?pressFlow:0)*Number($('flow').value)/100,flowLimit:Number($('flow').value)/100,demo:demoTime!==null,demoTime,demoStage:demoTime!==null?cases[demoKind].sample(Math.min(demoTime,cases[demoKind].duration-.001)).stage:null,assistEnabled:wheatAssistEnabled,assistActive:wheatAssist.active,assistStage:wheatAssist.stage,assistTime:wheatAssist.time,assistDone:wheatAssist.done,assistReadyToFinish:wheatAssistEnabled&&LEVELS[practiceLevel??progress.current].id==='wheat'&&wheatAssist.readyToFinish};}};
+window.latte={startExample,stopExample:()=>{demoTime=null;stop();},selectLevel,nextLevel,pause:()=>{stop();paused=true;},resume:()=>{paused=false;lastTime=0;},selectTool:value=>{demoTime=null;stop();setTool(value);},hold:(active,pressure=1)=>{if(finished)return;if(active&&!unlimitedMilk&&used>=180)return;paused=false;latchedPour=active;buttonFlow=active?pressure:0;pointer.active=false;pointer.previous=[...pointer.point];},pressure:(value)=>{buttonFlow=value;},metrics:()=>fluid.metrics(),artworkMask:()=>rotateMask(foamMask(fluid.readMilk(),fluid.d),64,cupAngle),get state(){return {phoneSequence,point:[...pointer.point],height:Number($('height').value)/100,cupAngle,rotating:rotationPointer!==null,practice:practiceLevel!==null,levelIndex:practiceLevel??progress.current,unlocked:progress.unlocked,bestScores:[...progress.best],result:lastResult,tool,mode,used,elapsed,finished,paused,latchedPour,fill:used/180,flow:(latchedPour?buttonFlow:pointer.active?pressFlow:0)*Number($('flow').value)/100,flowLimit:Number($('flow').value)/100,demo:demoTime!==null,demoTime,demoStage:demoTime!==null?cases[demoKind].sample(Math.min(demoTime,cases[demoKind].duration-.001)).stage:null,assistEnabled:wheatAssistEnabled,assistActive:wheatAssist.active,assistStage:wheatAssist.stage,assistTime:wheatAssist.time,assistDone:wheatAssist.done,assistReadyToFinish:wheatAssistEnabled&&LEVELS[practiceLevel??progress.current].id==='wheat'&&wheatAssist.readyToFinish,autoFinishActive:touchFinish.active};}};
+
+window.latte.remotePosition=(x,y)=>{
+  const [screenX,screenY]=remoteLanding(x,y);
+  pointer.point=cupPoint(screenX,screenY,.5,.5,1,cupAngle);
+  if(!wasAssisted)showCursor();
+};
+window.latte.remoteControls=(flow,height)=>{
+  for(const [id,value] of [['flow',flow],['height',height]])if(Number($(id).value)!==value){$(id).value=value;$(id).dispatchEvent(new Event('input',{bubbles:true}));}
+};

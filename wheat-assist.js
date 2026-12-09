@@ -6,8 +6,18 @@ import {heightProfile} from './pour-height.js';
 export const WHEAT_ASSIST_END = 5.25;
 export const WHEAT_POSITION_BLEND = 0.72;
 export const WHEAT_FLOW_BLEND = 0.75;
+export const HEART_TARGET = [0.5, 0.38];
+export const HEART_CENTER_BLEND_X = 0.85;
+export const HEART_CENTER_BLEND_Y = 0.72;
 
 const lerp = (a, b, t) => a + (b - a) * t;
+
+export function centerHeartPoint(point) {
+  return [
+    lerp(point[0], HEART_TARGET[0], HEART_CENTER_BLEND_X),
+    lerp(point[1], HEART_TARGET[1], HEART_CENTER_BLEND_Y)
+  ];
+}
 
 export class WheatAssist {
   constructor() {
@@ -66,5 +76,38 @@ export class WheatAssist {
       flow: lerp(flow, sample.flow, WHEAT_FLOW_BLEND),
       height: sample.height
     };
+  }
+}
+
+export class HighFinishGuard {
+  constructor() {
+    this.reset();
+  }
+
+  reset() {
+    this.peakY = 0;
+    this.movedForward = false;
+    this.locked = false;
+  }
+
+  allow({pouring, height, y, tool = 'milk'}) {
+    if (!pouring) {
+      this.reset();
+      return false;
+    }
+    if (tool !== 'milk' || height < 75) {
+      this.peakY = 0;
+      this.movedForward = false;
+      this.locked = false;
+      return true;
+    }
+    if (this.locked) return false;
+    if (y > this.peakY) this.peakY = y;
+    if (this.peakY >= 8) this.movedForward = true;
+    if (this.movedForward && y < this.peakY - 2.5) {
+      this.locked = true;
+      return false;
+    }
+    return true;
   }
 }

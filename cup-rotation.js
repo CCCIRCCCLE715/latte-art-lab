@@ -14,3 +14,14 @@ export function rotateMask(mask,size,angle){
   }
   return rotated;
 }
+
+// Screen-relative landing point, with a gradual cushion near the liquid edge.
+export function remoteLanding(x,y){
+ // Keep small texture strokes unchanged; ease into the middle-third side boundaries.
+ const rawX=x*.0046,freeWidth=.12,buffer=1/6-freeWidth;
+ const dx=Math.abs(rawX)<=freeWidth?rawX:Math.sign(rawX)*(freeWidth+buffer*(1-Math.exp(-(Math.abs(rawX)-freeWidth)/buffer)));
+ const dy=.25-Math.max(0,y)*.0071,radius=Math.hypot(dx,dy);
+ const softened=radius<=.36?radius:.36+.11*(1-Math.exp(-(radius-.36)/.11));
+ const scale=radius>0?softened/radius:1;
+ return [.5+dx*scale,.5+dy*scale];
+}

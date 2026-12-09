@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {WheatAssist, WHEAT_ASSIST_END} from '../wheat-assist.js';
+import {WheatAssist, HighFinishGuard, centerHeartPoint, WHEAT_ASSIST_END} from '../wheat-assist.js';
 import {wheatCase} from '../wheat-case.js';
 
 test('wheat assist guides milk pour toward wheatCase before high-height finish while preserving user influence', () => {
@@ -127,4 +127,27 @@ test('wheat assist is inactive when disabled, on other levels, during demo, or w
     assert.equal(res.height, params.height);
   }
   assert.equal(assist.time, 0);
+});
+
+test('high finish guard allows forward pull-through and suppresses return-to-upright motion', () => {
+  const guard = new HighFinishGuard();
+  // Pushing forward at high height is allowed.
+  assert.equal(guard.allow({pouring: true, height: 100, y: 2}), true);
+  assert.equal(guard.allow({pouring: true, height: 100, y: 15}), true);
+  assert.equal(guard.allow({pouring: true, height: 100, y: 36}), true);
+  // Returning back toward the user immediately cuts off pouring and stays locked until stop.
+  assert.equal(guard.allow({pouring: true, height: 100, y: 32}), false);
+  assert.equal(guard.allow({pouring: true, height: 100, y: 20}), false);
+  assert.equal(guard.allow({pouring: true, height: 100, y: 40}), false);
+  // Straightening the phone (pouring=false) resets the guard for the next pour.
+  assert.equal(guard.allow({pouring: false, height: 100, y: 0}), false);
+  assert.equal(guard.allow({pouring: true, height: 100, y: 5}), true);
+});
+
+test('heart center assist anchors stationary pour toward lower-center [0.5, 0.38]', () => {
+  const centered = centerHeartPoint([0.7, 0.2]);
+  assert.ok(Math.abs(centered[0] - 0.5) < 0.04);
+  assert.ok(centered[0] > 0.5);
+  assert.ok(Math.abs(centered[1] - 0.38) < 0.06);
+  assert.ok(centered[1] < 0.38);
 });

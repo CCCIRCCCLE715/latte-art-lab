@@ -10,6 +10,11 @@ flowInput.min=heightInput.min=0;flowInput.max=heightInput.max=100;flowInput.step
 flowInput.value=100;heightInput.value=0;
 bindDialClick($('flow-dial'),flowInput,value=>({12:'低',32:'中低',75:'中',100:'高'})[value],[12,32,75,100]);
 bindDialClick($('height-dial'),heightInput,value=>['低','中','高'][value/50],[0,50,100]);
+heightInput.addEventListener('input',()=>{
+  if(Number(heightInput.value)===100&&!window.latte.state.demo&&Number(flowInput.value)!==75){
+    flowInput.value=75;flowInput.dispatchEvent(new Event('input',{bubbles:true}));
+  }
+});
 
 for(const id of ['flow-dial','height-dial'])for(const type of ['click','keydown'])$(id).addEventListener(type,event=>{if(window.latte.state.demo&&(type==='click'||['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End','Enter',' '].includes(event.key)))window.latte.stopExample();},{capture:true});
 
@@ -25,7 +30,7 @@ function syncPour(){
   $('flow-dial').disabled=state.finished;$('height-dial').disabled=state.finished;
   app.classList.toggle('pouring',pouring);
   document.querySelector('.phone-instruction').textContent=state.tool==='cocoa'?'点按画点 · 拖动画线 · 再点可可笔恢复注奶':'长按杯面注奶 · 点击切换流量和高度';
-  $('phone-status').textContent=state.finished?(state.result?.practice?'练习完成':state.result?.passed?'已通关':'再练一杯'):state.paused?'已暂停':state.demo?state.demoStage:state.tool==='cocoa'?(pouring?'描绘中':'可可笔已就绪'):state.used>=180?'牛奶已用完':pouring?(state.assistStage?'麦穗矫正 · '+state.assistStage:'注奶中'):state.assistReadyToFinish?'可抬高自由收尾':state.used>0?'停流中':'准备好了';
+  $('phone-status').textContent=state.finished?(state.result?.practice?'练习完成':state.result?.passed?'已通关':'再练一杯'):state.paused?'已暂停':state.demo?state.demoStage:state.tool==='cocoa'?(pouring?'描绘中':'可可笔已就绪'):state.used>=180?'牛奶已用完':pouring?(state.autoFinishActive?'高位收尾中':state.assistStage?'麦穗矫正 · '+state.assistStage:'注奶中'):state.assistReadyToFinish?'可抬高自由收尾':state.used>0?'停流中':'准备好了';
 }
 selectTool('milk');
 setInterval(syncPour,120);
