@@ -80,27 +80,24 @@ test('fast upward pull switches to high cut (height=1, flow=0.75) without deposi
   assert.equal(nextStroke.flow, 1);
 });
 
-test('fast straight swipe across foam triggers disturbance in any direction', () => {
+test('fast wide side-to-side rocking and diagonal swipes do not trigger auto high finish', () => {
   const gesture = new TouchFinishGesture();
-  let triggered = false;
-  // Fast horizontal/diagonal cut across a pattern at 1.4 cup-widths/sec.
-  for (let i = 0; i < 6; i++) {
+  // Fast horizontal rocking (1.8 cup-widths/sec) and slightly diagonal rocking.
+  for (let i = 0; i < 60; i++) {
+    const dir = Math.floor(i / 6) % 2 === 0 ? 1 : -1;
     const res = gesture.update(1 / 60, {
       active: true,
       demo: false,
       tool: 'milk',
       height: 0.5,
-      flow: 0.32,
-      delta: [0.023, 0],
+      flow: 0.75,
+      delta: [dir * 0.03, 0.008],
       used: 30
     });
-    if (res.triggered) {
-      triggered = true;
-      assert.equal(res.height, 1);
-      assert.equal(res.flow, 0.75);
-    }
+    assert.equal(res.triggered, false);
+    assert.equal(res.height, 0.5);
+    assert.equal(res.flow, 0.75);
   }
-  assert.equal(triggered, true);
 });
 
 test('does not trigger on empty cup, manual high height, demo mode, or cocoa pen', () => {
